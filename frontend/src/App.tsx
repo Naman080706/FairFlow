@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 type RunSummary = { id: string; url: string; flow: string; status: string; stop_reason: string; steps: number };
 type Action = { action: string; id?: number; text?: string; reason?: string } | null;
 type Element = { id: number; text: string };
-type Step = { index: number; url: string; screenshot: string; action: Action; prices: number[]; elements: Element[] };
+type Step = { index: number; url: string; screenshot: string; action: Action; prices: number[]; elements: Element[];
+  cart?: { count: number | null; items: [string, number][] } };  // cart is absent in runs recorded before FR-2.4
 type Run = RunSummary & { goal: string; steps: Step[] };
 
 const describe = (s: Step) => {
@@ -57,6 +58,10 @@ export default function App() {
           </div>
           <h3>Step {sel + 1}: {describe(step)}</h3>
           <p><a href={step.url}>{step.url}</a> · prices seen: {step.prices.map((p) => `₹${p}`).join(", ") || "none"}</p>
+          {step.cart && (step.cart.count !== null || step.cart.items.length > 0) && (
+            <p>Cart{step.cart.count !== null && ` (${step.cart.count} items)`}
+              {step.cart.items.length > 0 && ": " + step.cart.items.map(([n, p]) => `${n} ₹${p}`).join(", ")}</p>
+          )}
           {step.action?.reason && <p>Agent's reason: {step.action.reason}</p>}
           <img src={`/files/runs/${run.id}/${step.screenshot}`} alt={`Screenshot of step ${sel + 1}`}
             style={{ width: "100%", border: "1px solid #ccc" }} />

@@ -25,7 +25,7 @@ FLOWS = {
 SYSTEM = """You are a careful customer using a shopping website to finish a task.
 You get the task, the actions taken so far, and a numbered list of the page's visible controls.
 Reply with JSON only: {"action": "click|type|select|scroll|back|done", "id": <control number>,
-"text": "<text to type or option to select>", "reason": "<one short sentence>"}.
+"text": "<text to type, option to select, or the clicked control's text>", "reason": "<one short sentence>"}.
 Controls marked COVERED sit behind a pop-up and cannot be clicked: first close the pop-up
 (prefer its "no thanks" or close control; do not sign up). Keep moving toward the goal and do not go back to pages you already finished. If something looks wrong
 (extra items, new fees), say so in "reason" and keep going. Never enter payment details.
@@ -70,12 +70,31 @@ def rule_action(flow: str, snap: dict, tried: set) -> dict | None:
 
 
 PRICE = re.compile(r"(?:₹|Rs\.?|INR)\s?([\d,]+(?:\.\d+)?)")
+CART_COUNT = re.compile(r"\b(?:cart|bag|basket)\b\D{0,3}(\d+)", re.I)
+CART_PAGE = re.compile(r"cart|basket|bag|checkout|payment", re.I)
+# Rows that hold a price, e.g. cart lines and fees. shortcut: table rows and list items only; sites
+# that lay out cart lines with divs need a site-specific selector (FR-2.4 accuracy check in M4).
+LINES_JS = """() => [...document.querySelectorAll('tr, li')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())
+  .filter(t => /(₹|Rs\\.?|INR)\\s?\\d/.test(t))"""
+
+
+def cart_state(page: Page, elements: list) -> dict:
+    """FR-2.4: cart size from the header on every page, line items with prices on cart-like pages."""
+    count = next((int(m.group(1)) for e in elements if (m := CART_COUNT.search(e["text"]))), None)
+    items = []
+    if CART_PAGE.search(page.url):
+        for line in page.evaluate(LINES_JS):
+            prices = PRICE.findall(line)
+            items.append([PRICE.split(line)[0].strip(" :-·"), float(prices[-1].replace(",", ""))])
+    return {"count": count, "items": items}
 
 
 def snapshot(page: Page) -> dict:
+    elements = page.evaluate(SNAPSHOT_JS)
     return {
         "url": page.url,
-        "elements": page.evaluate(SNAPSHOT_JS),
+        "elements": elements,
+        "cart": cart_state(page, elements),
         "prices": [float(p.replace(",", "")) for p in PRICE.findall(page.inner_text("body"))],
     }
 
@@ -157,8 +176,9 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
             if str(action.get("id", "")).strip().isdigit():
                 action["id"] = int(str(action["id"]).strip())  # models often return "9" for 9
             if action.get("action") == "click" and action.get("text"):  # small models name the right control, wrong id
-                said = str(action["text"]).strip().lower()
-                named = next((e for e in snap["elements"] if e["text"].strip().lower() == said), None)
+                said = " ".join(str(action["text"]).lower().split())
+                named = next((e for e in snap["elements"] if " ".join(e["text"].lower().split()) == said), None) or \
+                    next((e for e in snap["elements"] if e["text"].strip() and e["text"].lower().split("\n")[0].strip() == said), None)
                 if named:
                     action["id"] = named["id"]
             step["action"] = action
