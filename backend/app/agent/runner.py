@@ -135,6 +135,9 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 run.update(status="completed" if flow == "purchase" else "partial",
                            stop_reason=f"payment guard: refused to click {el['text']!r}")
                 break
+            if action.get("action") in ("click", "type", "select") and el is None:
+                history.append(f"FAILED {action.get('action')} [{action.get('id')}]: no such control on this page")
+                continue
             try:
                 act(page, action)
                 history.append(f"{action.get('action')} [{action.get('id')}] {el['text'] if el else ''}")
