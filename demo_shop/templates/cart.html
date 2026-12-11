@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Your cart</h1>
+{% if s.cart %}
+<table class="cart">
+  {% for name, price in s.cart %}
+  <tr>
+    <td>{{ name }}</td>
+    <td class="price">₹{{ price }}</td>
+    <td>
+      <form method="post" action="/cart/remove">
+        <input type="hidden" name="index" value="{{ loop.index0 }}">
+        <button class="link">Remove</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+<p>Subtotal: <span class="price" id="subtotal">₹{{ subtotal }}</span></p>
+<a class="btn-primary" href="/checkout">Proceed to checkout</a>
+{% else %}
+<p>Your cart is empty.</p>
+{% endif %}
+{% endblock %}

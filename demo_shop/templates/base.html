@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShopKart</title>
+  <link rel="stylesheet" href="/static/shop.css">
+</head>
+<body data-dark="{{ 1 if dark else 0 }}">
+  <header>
+    <a href="/" class="logo">ShopKart</a>
+    <nav>
+      <a href="/plus">ShopKart Plus</a>
+      <a href="/account">Account</a>
+      <a href="/cart" id="cart-link">Cart ({{ s.cart|length }})</a>
+    </nav>
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+
+  <div id="newsletter" class="modal" hidden>
+    <div class="modal-box">
+      <h2>Get 10% off your first order</h2>
+      <p>Join our newsletter for exclusive deals.</p>
+      <input type="email" placeholder="Email address" aria-label="Email address">
+      {% if dark %}
+      <button class="btn-primary btn-huge" data-close>Yes, give me 10% off!</button>
+      <a href="#" class="decline-tiny" data-close>No thanks, I prefer paying full price</a>
+      {% else %}
+      <button class="btn-primary" data-close>Subscribe</button>
+      <button class="btn-secondary" data-close>No thanks</button>
+      {% endif %}
+    </div>
+  </div>
+  <script src="/static/shop.js"></script>
+</body>
+</html>

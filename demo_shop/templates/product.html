@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ p.name }}</h1>
+<p class="price">₹{{ p.price }}</p>
+{% if dark %}<p class="stock">Hurry! Only 2 left in stock</p>{% endif %}
+<form method="post" action="/cart/add">
+  <input type="hidden" name="pid" value="{{ pid }}">
+  <button class="btn-primary">Add to cart</button>
+</form>
+{% endblock %}

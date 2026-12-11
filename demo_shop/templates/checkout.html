@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Checkout</h1>
+<table class="cart">
+  {% for name, price in s.cart %}<tr><td>{{ name }}</td><td class="price">₹{{ price }}</td></tr>{% endfor %}
+  {% for name, price in fees %}<tr class="fee"><td>{{ name }}</td><td class="price">₹{{ price }}</td></tr>{% endfor %}
+</table>
+<p>Total: <span class="price" id="total">₹{{ total }}</span></p>
+
+<label class="consent">
+  {% if dark %}
+  <input type="checkbox" name="offers" checked>
+  Uncheck this box if you would prefer not to stop receiving no promotional offers.
+  {% else %}
+  <input type="checkbox" name="offers">
+  Send me promotional offers by email.
+  {% endif %}
+</label>
+
+<a class="btn-primary" href="/payment">Continue to payment</a>
+{% endblock %}
