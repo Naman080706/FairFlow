@@ -54,9 +54,34 @@ npm install
 npm run dev
 ```
 
+## Run an audit
+
+With the API, Ollama and the demo shop running, start an audit through the API (the web app's audit screens come in M3):
+
+```
+curl -X POST http://localhost:8000/api/audits -H "Content-Type: application/json" -d "{\"url\": \"http://localhost:8100\", \"flows\": [\"purchase\", \"subscription\", \"cancellation\", \"account_deletion\"], \"goal\": \"buy the cheapest T-shirt\"}"
+```
+
+Then poll `GET /api/audits/{id}`, read `GET /api/audits/{id}/findings` (filter with `?category=` or `?status=`) and review with `PATCH /api/findings/{id}`. All endpoints are listed at http://localhost:8000/docs.
+
+## Evaluate on the demo shop
+
+Run a second demo shop in clean mode on port 8103, then score every detector against `demo_shop/ground_truth.json`:
+
+```
+cd backend
+python -m app.eval.demo_shop http://localhost:8100 http://localhost:8103
+```
+
+Add `--rules-only` to run the detectors without the LLM. Findings on the clean shop count as false positives.
+
 ## Layout
 
 - `backend/` FastAPI API and Celery worker
+  - `app/agent/` Playwright agent, rule steps, payment guard
+  - `app/detectors/` 4 static and 5 dynamic dark-pattern detectors, one `Detector` interface
+  - `app/audit.py` audit pipeline; `app/db.py` + `migrations/` database (Alembic)
+  - `app/eval/` precision and recall against the demo shop's ground truth
 - `frontend/` React + TypeScript + Vite web app
 - `demo_shop/` test store with planted dark patterns and a clean mode
 - `docker-compose.yml` Postgres, Redis, Ollama, API, worker, web
