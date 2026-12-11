@@ -1,31 +1,7 @@
 """Agent loop against the real demo shop, with a scripted planner in place of the LLM."""
-import importlib.util
 import json
-import threading
-import time
-from pathlib import Path
-
-import pytest
-import uvicorn
 
 from app.agent import runner
-
-# Loaded by path: the demo shop's app.py would clash with the backend's app package.
-_spec = importlib.util.spec_from_file_location("demo_shop", Path(__file__).parents[2] / "demo_shop" / "app.py")
-demo_shop = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(demo_shop)
-
-PORT = 8101
-
-
-@pytest.fixture(scope="module")
-def shop_url():
-    server = uvicorn.Server(uvicorn.Config(demo_shop.app, port=PORT, log_level="warning"))
-    threading.Thread(target=server.run, daemon=True).start()
-    while not server.started:
-        time.sleep(0.05)
-    yield f"http://127.0.0.1:{PORT}"
-    server.should_exit = True
 
 
 def scripted(*texts):

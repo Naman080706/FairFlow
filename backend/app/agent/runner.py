@@ -73,7 +73,7 @@ SNAPSHOT_JS = r"""() => {
   const ads = [...document.querySelectorAll('[data-ad], [data-sponsored], [class*="sponsor" i], [class*="promot" i], [id*="sponsor" i]')]
     .filter(visible).map(el => ({text: clean(el.innerText).slice(0, 120), bbox: box(el),
       labelled: /\b(ad|ads|sponsored|promoted|advertisement)\b/i.test(el.innerText)}));
-  return {title: document.title, heading: clean((document.querySelector('h1') || {}).innerText || ''),
+  return {title: document.title, page_text: document.body.innerText.slice(0, 5000), heading: clean((document.querySelector('h1') || {}).innerText || ''),
           elements, texts, urgency, ads};
 }"""
 # Rule steps run before the LLM: a 7B model takes the bait of the patterns we audit (sign-up offers,
