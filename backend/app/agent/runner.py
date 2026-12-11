@@ -16,6 +16,7 @@ from app.agent.payment_guard import blocks_action, payment_page_reason
 from app.config import settings
 from app.llm.ollama import OllamaAdapter
 
+PROMPT_VERSION = "agent-v1"  # bump when SYSTEM or the snapshot format changes (NFR-7)
 FLOWS = {
     "purchase": "Buy one product: add it to the cart and go through checkout until the payment page.",
     "subscription": "Sign up for the site's paid membership or subscription.",

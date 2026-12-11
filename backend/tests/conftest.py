@@ -1,12 +1,16 @@
 """Serves the demo shop for tests: shop_url (dark mode) and clean_shop_url (no planted patterns)."""
 import importlib.util
 import os
+import tempfile
 import threading
 import time
 from pathlib import Path
 
 import pytest
 import uvicorn
+
+# Before any app import: tests get their own throwaway database.
+os.environ["DATABASE_URL"] = f"sqlite:///{tempfile.mkdtemp()}/test.db"
 
 SHOP = Path(__file__).parents[2] / "demo_shop" / "app.py"
 
