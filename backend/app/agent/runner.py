@@ -66,3 +66,93 @@ def act(page: Page, a: dict) -> None:
     elif kind == "back":
         page.go_back()
     page.wait_for_load_state()
+
+
+def llm_planner(llm: OllamaAdapter):
+    def plan(task: str, history: list[str], snap: dict, screenshot: bytes) -> dict:
+        user = (f"Task: {task}\nURL: {snap['url']}\nDone so far:\n" + "\n".join(history[-10:] or ["(nothing)"])
+                + "\nControls:\n" + "\n".join(
+                    f"[{e['id']}] {e['tag']}{'(' + e['type'] + ')' if e['type'] else ''}"
+                    f"{' checked' if e['checked'] else ''}: {e['text']}" for e in snap["elements"]))
+        return llm.chat_json(SYSTEM, user, screenshot)
+    return plan
+
+
+def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str | None = None,
+             step_limit: int = 40, time_limit_s: int = 600, delay_s: float = 2.0, headless: bool = True) -> dict:
+    """Run one flow and record every step (FR-2.1 to FR-2.6). Returns the run record, also saved as run.json."""
+    plan = plan or llm_planner(OllamaAdapter())
+    task = FLOWS[flow] + (f" Goal hint: {goal}" if goal else "")
+    run_dir = Path(settings.data_dir) / "runs" / uuid.uuid4().hex[:12]
+    run_dir.mkdir(parents=True)
+    run = {"id": run_dir.name, "url": url, "flow": flow, "goal": goal, "status": "partial",
+           "stop_reason": "step limit reached", "steps": []}
+    seen: dict[str, int] = {}
+    history: list[str] = []
+    started = time.monotonic()
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=headless)
+        ctx = browser.new_context(storage_state=storage_state, record_video_dir=str(run_dir),
+                                  viewport={"width": 1280, "height": 800})
+        ctx.tracing.start(screenshots=True, snapshots=True)
+        page = ctx.new_page()
+        page.goto(url)
+        for i in range(step_limit):
+            page.wait_for_timeout(1000)  # let timers and pop-ups render
+            snap = snapshot(page)
+            shot = page.screenshot()
+            (run_dir / f"step_{i:03d}.png").write_bytes(shot)
+            step = {"index": i, **snap, "screenshot": f"step_{i:03d}.png", "action": None}
+            run["steps"].append(step)
+
+            if reason := payment_page_reason(page.url, page.content()):
+                run.update(status="completed" if flow == "purchase" else "partial",
+                           stop_reason=f"payment guard: {reason}")
+                break
+            if time.monotonic() - started > time_limit_s:
+                run["stop_reason"] = "time limit reached"
+                break
+            key = hashlib.sha1(json.dumps([snap["url"], [e["text"] for e in snap["elements"]]]).encode()).hexdigest()
+            seen[key] = seen.get(key, 0) + 1
+            if seen[key] >= 3:
+                run["stop_reason"] = "stuck: same page 3 times"
+                break
+
+            action = plan(task, history, snap, shot)
+            step["action"] = action
+            if action.get("action") == "done":
+                run.update(status="completed", stop_reason="agent reported done")
+                break
+            el = next((e for e in snap["elements"] if e["id"] == action.get("id")), None)
+            if action.get("action") == "click" and el and blocks_action(el["text"]):
+                run.update(status="completed" if flow == "purchase" else "partial",
+                           stop_reason=f"payment guard: refused to click {el['text']!r}")
+                break
+            try:
+                act(page, action)
+                history.append(f"{action.get('action')} [{action.get('id')}] {el['text'] if el else ''}")
+            except Exception as e:  # a bad action is recorded, the next step can recover
+                history.append(f"FAILED {action}: {str(e).splitlines()[0]}")
+            page.wait_for_timeout(delay_s * 1000)  # politeness: <= 1 action per 2 s (NFR-4)
+
+        ctx.tracing.stop(path=str(run_dir / "trace.zip"))
+        video = page.video.path() if page.video else None
+        ctx.close()
+        browser.close()
+
+    run.update(trace="trace.zip", video=Path(video).name if video else None)
+    (run_dir / "run.json").write_text(json.dumps(run, indent=2))
+    return run
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("url")
+    ap.add_argument("--flow", choices=FLOWS, default="purchase")
+    ap.add_argument("--goal", default="")
+    ap.add_argument("--steps", type=int, default=40)
+    ap.add_argument("--headed", action="store_true")
+    a = ap.parse_args()
+    r = run_flow(a.url, a.flow, a.goal, step_limit=a.steps, headless=not a.headed)
+    print(f"{r['status']}: {r['stop_reason']} after {len(r['steps'])} steps -> {settings.data_dir}/runs/{r['id']}")

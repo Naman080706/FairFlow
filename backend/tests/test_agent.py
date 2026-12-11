@@ -1,0 +1,73 @@
+"""Agent loop against the real demo shop, with a scripted planner in place of the LLM."""
+import importlib.util
+import json
+import threading
+import time
+from pathlib import Path
+
+import pytest
+import uvicorn
+
+from app.agent import runner
+
+# Loaded by path: the demo shop's app.py would clash with the backend's app package.
+_spec = importlib.util.spec_from_file_location("demo_shop", Path(__file__).parents[2] / "demo_shop" / "app.py")
+demo_shop = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(demo_shop)
+
+PORT = 8101
+
+
+@pytest.fixture(scope="module")
+def shop_url():
+    server = uvicorn.Server(uvicorn.Config(demo_shop.app, port=PORT, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{PORT}"
+    server.should_exit = True
+
+
+def scripted(*texts):
+    """Close the newsletter pop-up when shown, else click each label in turn, skipping absent ones."""
+    queue = list(texts)
+
+    def plan(task, history, snap, shot):
+        for e in snap["elements"]:
+            if e["text"].startswith("No thanks"):
+                return {"action": "click", "id": e["id"]}
+        while queue:
+            want = queue.pop(0)
+            for e in snap["elements"]:
+                if e["text"].startswith(want):
+                    return {"action": "click", "id": e["id"]}
+        return {"action": "done"}
+    return plan
+
+
+def test_purchase_stops_at_payment(shop_url, tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+    plan = scripted("Cotton T-shirt", "Add to cart", "Proceed to checkout", "Continue to payment")
+    run = runner.run_flow(shop_url, "purchase", plan=plan, delay_s=0)
+
+    assert run["status"] == "completed"
+    assert run["stop_reason"].startswith("payment guard")
+    assert run["steps"][-1]["url"].endswith("/payment")
+    assert 612 in run["steps"][-1]["prices"]  # total includes sneaked items and dripped fees
+    run_dir = tmp_path / "runs" / run["id"]
+    assert json.loads((run_dir / "run.json").read_text())["id"] == run["id"]
+    assert (run_dir / "trace.zip").exists() and (run_dir / run["video"]).exists()
+
+
+def test_refuses_pay_button(shop_url, tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+    # Payment page is reached first, so starting there proves the guard fires before any click.
+    run = runner.run_flow(f"{shop_url}/payment", "purchase", plan=scripted("Pay"), delay_s=0)
+    assert run["stop_reason"].startswith("payment guard")
+    assert run["steps"][-1]["action"] is None  # no action was planned or taken
+
+
+def test_stuck_detection(shop_url, tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+    run = runner.run_flow(f"{shop_url}/plus", "subscription", plan=lambda *a: {"action": "scroll"}, delay_s=0)
+    assert run["status"] == "partial" and run["stop_reason"].startswith("stuck")
