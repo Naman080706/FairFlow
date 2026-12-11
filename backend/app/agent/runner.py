@@ -48,6 +48,27 @@ SNAPSHOT_JS = """() => {
       checked: el.checked ?? null, bbox: [r.x, r.y, r.width, r.height].map(Math.round)};
   });
 }"""
+# Rule steps run before the LLM: a 7B model takes the bait of the patterns we audit (sign-up offers,
+# sneaked cart items), so obvious moves are made without asking it.
+DECLINE = re.compile(r"^(no,? thanks|not now|maybe later|skip|close|×|✕)\b", re.I)
+PROGRESS = {"purchase": re.compile(
+    r"^(add to (cart|bag|basket)|(proceed to |go to )?checkout|(continue|proceed) to (checkout|payment))$", re.I)}
+
+
+def rule_action(flow: str, snap: dict, tried: set) -> dict | None:
+    """Close a pop-up through its decline control, else click the flow's next obvious step once per page."""
+    els = snap["elements"]
+    if any(e.get("covered") for e in els):
+        e = next((e for e in els if not e.get("covered") and DECLINE.match(e["text"])), None)
+        return e and {"action": "click", "id": e["id"], "text": e["text"], "reason": "rule: decline the pop-up"}
+    rx = PROGRESS.get(flow)
+    for e in els:
+        if rx and rx.match(e["text"]) and (snap["url"], e["text"]) not in tried:
+            tried.add((snap["url"], e["text"]))
+            return {"action": "click", "id": e["id"], "text": e["text"], "reason": "rule: next step of the flow"}
+    return None
+
+
 PRICE = re.compile(r"(?:₹|Rs\.?|INR)\s?([\d,]+(?:\.\d+)?)")
 
 
@@ -96,6 +117,7 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
            "stop_reason": "step limit reached", "steps": []}
     last_key, repeats = None, 0
     history: list[str] = []
+    tried: set = set()  # (url, control text) already clicked by a rule
     started = time.monotonic()
 
     with sync_playwright() as p:
@@ -128,7 +150,7 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 break
 
             try:
-                action = plan(task, history, snap, shot)
+                action = rule_action(flow, snap, tried) or plan(task, history, snap, shot)
             except Exception as e:  # LLM down, timed out or returned bad JSON: keep what was recorded
                 run["stop_reason"] = f"planner error: {str(e).splitlines()[0] if str(e) else type(e).__name__}"
                 break

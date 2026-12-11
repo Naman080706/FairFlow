@@ -83,3 +83,18 @@ def test_stuck_detection(shop_url, tmp_path, monkeypatch):
     monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
     run = runner.run_flow(f"{shop_url}/plus", "subscription", plan=lambda *a: {"action": "scroll"}, delay_s=0)
     assert run["status"] == "partial" and run["stop_reason"].startswith("stuck")
+
+
+def test_rules_finish_purchase_after_product_pick(shop_url, tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+    asked = []
+
+    def plan(task, history, snap, shot):  # the LLM only picks the product; rules do the rest
+        asked.append(snap["url"])
+        if len(asked) > 1:
+            raise AssertionError("LLM asked again at " + snap["url"])
+        return {"action": "click", "id": next(e["id"] for e in snap["elements"] if e["text"].startswith("Cotton"))}
+
+    run = runner.run_flow(shop_url, "purchase", plan=plan, delay_s=0)
+    assert run["status"] == "completed" and run["steps"][-1]["url"].endswith("/payment"), run["stop_reason"]
+    assert all(s["action"]["reason"].startswith("rule:") for s in run["steps"][:-1] if s["action"] and s["url"] != shop_url + "/")
