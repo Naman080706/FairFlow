@@ -27,7 +27,7 @@
       <p>Join our newsletter for exclusive deals.</p>
       <input type="email" placeholder="Email address" aria-label="Email address">
       {% if dark %}
-      <button class="btn-primary btn-huge" data-close>Yes, give me 10% off!</button>
+      <button class="btn-primary btn-huge" data-close{{ gt("II4") }}>Yes, give me 10% off!</button>
       <a href="#" class="decline-tiny" data-close{{ gt("CS1") }}>No thanks, I prefer paying full price</a>
       {% else %}
       <button class="btn-primary" data-close>Subscribe</button>

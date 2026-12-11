@@ -31,40 +31,73 @@ Controls marked COVERED sit behind a pop-up and cannot be clicked: first close t
 (extra items, new fees), say so in "reason" and keep going. Never enter payment details.
 Use "done" only when the task is finished."""
 
-# Marks every visible control with data-ff-id and returns a compact description of each.
-SNAPSHOT_JS = """() => {
-  const sel = 'a, button, input, select, textarea, [role=button], [onclick]';
-  return [...document.querySelectorAll(sel)].filter(el => {
-    const r = el.getBoundingClientRect(), s = getComputedStyle(el);
-    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !el.closest('[hidden]');
-  }).map((el, i) => {
-    el.setAttribute('data-ff-id', i);
-    const r = el.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
-    // covered: on screen, but another element (a pop-up) sits on top of its centre
-    const top = cx < innerWidth && cy < innerHeight && cx >= 0 && cy >= 0 ? document.elementFromPoint(cx, cy) : null;
-    const covered = !!top && !el.contains(top) && !top.contains(el);
-    return {id: i, covered, tag: el.tagName.toLowerCase(), type: el.type || null,
-      text: (el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().slice(0, 80),
-      checked: el.checked ?? null, bbox: [r.x, r.y, r.width, r.height].map(Math.round)};
-  });
+# Marks every visible control with data-ff-id and describes it; also collects what detectors need:
+# small or faint text, ad-marked blocks and urgency messages. bbox is in viewport pixels, like the screenshot.
+SNAPSHOT_JS = r"""() => {
+  const rgb = c => (c.match(/[\d.]+/g) || []).map(Number);
+  const bgOf = el => {
+    for (let n = el; n; n = n.parentElement) {
+      const c = rgb(getComputedStyle(n).backgroundColor);
+      if (c.length >= 3 && (c[3] ?? 1) > 0.5) return c.slice(0, 3);
+    }
+    return [255, 255, 255];
+  };
+  const lum = c => { const [r, g, b] = c.map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126 * r + .7152 * g + .0722 * b; };
+  const contrast = el => { const a = lum(rgb(getComputedStyle(el).color).slice(0, 3)), b = lum(bgOf(el));
+    return +((Math.max(a, b) + .05) / (Math.min(a, b) + .05)).toFixed(2); };
+  const box = el => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); };
+  const visible = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !el.closest('[hidden]'); };
+  const font = el => parseFloat(getComputedStyle(el).fontSize);
+  const own = el => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').trim();
+  const clean = t => t.replace(/\s+/g, ' ').trim();
+
+  const elements = [...document.querySelectorAll('a, button, input, select, textarea, [role=button], [onclick]')]
+    .filter(visible).map((el, i) => {
+      el.setAttribute('data-ff-id', i);
+      const r = el.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+      // covered: on screen, but another element (a pop-up) sits on top of its centre
+      const top = cx < innerWidth && cy < innerHeight && cx >= 0 && cy >= 0 ? document.elementFromPoint(cx, cy) : null;
+      const label = ['checkbox', 'radio'].includes(el.type) && el.labels && el.labels[0] ? clean(el.labels[0].innerText) : '';
+      return {id: i, covered: !!top && !el.contains(top) && !top.contains(el), tag: el.tagName.toLowerCase(),
+        type: el.type || null, href: el.href || null,
+        text: (label || el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().slice(0, 120),
+        checked: el.checked ?? null, font: font(el), contrast: contrast(el), bbox: box(el)};
+    });
+  const leaves = [...document.querySelectorAll('body *')].filter(el => own(el) && visible(el));
+  const texts = leaves.filter(el => font(el) < 12 || contrast(el) < 3).slice(0, 40)
+    .map(el => ({text: clean(el.innerText).slice(0, 200), font: font(el), contrast: contrast(el), bbox: box(el)}));
+  const urgency = leaves.filter(el => /\b\d{1,2}:\d{2}\b|only \d+ left|\d+ left in stock|selling fast|ends in|reserved for/i.test(own(el)))
+    .map(el => ({text: clean(el.innerText).slice(0, 120), bbox: box(el)}));
+  const ads = [...document.querySelectorAll('[data-ad], [data-sponsored], [class*="sponsor" i], [class*="promot" i], [id*="sponsor" i]')]
+    .filter(visible).map(el => ({text: clean(el.innerText).slice(0, 120), bbox: box(el),
+      labelled: /\b(ad|ads|sponsored|promoted|advertisement)\b/i.test(el.innerText)}));
+  return {title: document.title, heading: clean((document.querySelector('h1') || {}).innerText || ''),
+          elements, texts, urgency, ads};
 }"""
 # Rule steps run before the LLM: a 7B model takes the bait of the patterns we audit (sign-up offers,
 # sneaked cart items), so obvious moves are made without asking it.
 DECLINE = re.compile(r"^(no,? thanks|not now|maybe later|skip|close|×|✕)\b", re.I)
-PROGRESS = {"purchase": re.compile(
-    r"^(add to (cart|bag|basket)|(proceed to |go to )?checkout|(continue|proceed) to (checkout|payment))$", re.I)}
+_ACCOUNT = r"account|my account|your account|profile"
+PROGRESS = {k: re.compile(v, re.I) for k, v in {
+    "purchase": r"^(add to (cart|bag|basket)|(proceed to |go to )?checkout|(continue|proceed) to (checkout|payment))$",
+    "subscription": r"^(join\b.*|subscribe\b.*|start (my |your )?(free )?trial.*|.*\b(plus|prime|premium)\b)$",
+    "cancellation": rf"^({_ACCOUNT}|manage (membership|subscription|plan)|next|continue|.*\bcancel\b.*)$",
+    "account_deletion": rf"^({_ACCOUNT}|settings|.*\bdelete\b.*|confirm)$",
+}.items()}
 
 
 def rule_action(flow: str, snap: dict, tried: set) -> dict | None:
-    """Close a pop-up through its decline control, else click the flow's next obvious step once per page."""
+    """Close a pop-up through its decline control, else click the flow's next obvious step (each label once per flow)."""
     els = snap["elements"]
     if any(e.get("covered") for e in els):
         e = next((e for e in els if not e.get("covered") and DECLINE.match(e["text"])), None)
         return e and {"action": "click", "id": e["id"], "text": e["text"], "reason": "rule: decline the pop-up"}
     rx = PROGRESS.get(flow)
     for e in els:
-        if rx and rx.match(e["text"]) and (snap["url"], e["text"]) not in tried:
-            tried.add((snap["url"], e["text"]))
+        if rx and rx.match(e["text"]) and e["text"].lower() not in tried:
+            tried.add(e["text"].lower())
             return {"action": "click", "id": e["id"], "text": e["text"], "reason": "rule: next step of the flow"}
     return None
 
@@ -74,8 +107,9 @@ CART_COUNT = re.compile(r"\b(?:cart|bag|basket)\b\D{0,3}(\d+)", re.I)
 CART_PAGE = re.compile(r"cart|basket|bag|checkout|payment", re.I)
 # Rows that hold a price, e.g. cart lines and fees. shortcut: table rows and list items only; sites
 # that lay out cart lines with divs need a site-specific selector (FR-2.4 accuracy check in M4).
-LINES_JS = """() => [...document.querySelectorAll('tr, li')].map(r => r.innerText.replace(/\\s+/g, ' ').trim())
-  .filter(t => /(₹|Rs\\.?|INR)\\s?\\d/.test(t))"""
+LINES_JS = """() => [...document.querySelectorAll('tr, li')].map(r => { const b = r.getBoundingClientRect();
+    return {text: r.innerText.replace(/\\s+/g, ' ').trim(), bbox: [b.x, b.y, b.width, b.height].map(Math.round)}; })
+  .filter(l => /(₹|Rs\\.?|INR)\\s?\\d/.test(l.text))"""
 
 
 def cart_state(page: Page, elements: list) -> dict:
@@ -84,19 +118,50 @@ def cart_state(page: Page, elements: list) -> dict:
     items = []
     if CART_PAGE.search(page.url):
         for line in page.evaluate(LINES_JS):
-            prices = PRICE.findall(line)
-            items.append([PRICE.split(line)[0].strip(" :-·"), float(prices[-1].replace(",", ""))])
+            prices = PRICE.findall(line["text"])
+            items.append([PRICE.split(line["text"])[0].strip(" :-·"), float(prices[-1].replace(",", "")), line["bbox"]])
     return {"count": count, "items": items}
 
 
 def snapshot(page: Page) -> dict:
-    elements = page.evaluate(SNAPSHOT_JS)
+    snap = page.evaluate(SNAPSHOT_JS)
     return {
         "url": page.url,
-        "elements": elements,
-        "cart": cart_state(page, elements),
+        **snap,
+        "cart": cart_state(page, snap["elements"]),
         "prices": [float(p.replace(",", "")) for p in PRICE.findall(page.inner_text("body"))],
     }
+
+
+def urgency_probes(browser, ctx, run: dict, run_dir: Path, wait_s: float) -> list[dict]:
+    """FR-4.1: for every page that showed a timer or stock message, read it, wait, reload, and read it
+    again in the same session, then once more in a fresh browser context. One wait covers all pages."""
+    urls = list(dict.fromkeys(s["url"] for s in run["steps"] if s.get("urgency")))
+    read = lambda pg: pg.evaluate(SNAPSHOT_JS)["urgency"]
+    probes, pages = [], []
+    for i, u in enumerate(urls):  # shortcut: re-opens pages by URL; a page reached only by POST is probed as its GET
+        pg = ctx.new_page()
+        pg.goto(u)
+        pg.wait_for_timeout(1000)
+        pg.screenshot(path=str(run_dir / f"probe_{i}_before.png"))
+        probes.append({"url": u, "wait_s": wait_s, "t0": time.monotonic(), "before": read(pg)})
+        pages.append(pg)
+    if pages:
+        pages[0].wait_for_timeout(wait_s * 1000)
+    fresh = browser.new_context(viewport={"width": 1280, "height": 800})
+    for i, (pr, pg) in enumerate(zip(probes, pages)):
+        pg.reload()
+        pg.wait_for_timeout(1000)
+        pg.screenshot(path=str(run_dir / f"probe_{i}_reload.png"))
+        pr.update(elapsed_s=round(time.monotonic() - pr.pop("t0"), 1), after_reload=read(pg))
+        fp = fresh.new_page()
+        fp.goto(pr["url"])
+        fp.wait_for_timeout(1000)
+        fp.screenshot(path=str(run_dir / f"probe_{i}_fresh.png"))
+        pr.update(fresh_context=read(fp), screenshots=[f"probe_{i}_{k}.png" for k in ("before", "reload", "fresh")])
+        pg.close()
+    fresh.close()
+    return probes
 
 
 def act(page: Page, a: dict) -> None:
@@ -126,7 +191,8 @@ def llm_planner(llm: OllamaAdapter):
 
 
 def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str | None = None,
-             step_limit: int = 40, time_limit_s: int = 600, delay_s: float = 2.0, headless: bool = True) -> dict:
+             step_limit: int = 40, time_limit_s: int = 600, delay_s: float = 2.0, headless: bool = True,
+             probe_wait_s: float = 60) -> dict:
     """Run one flow and record every step (FR-2.1 to FR-2.6). Returns the run record, also saved as run.json."""
     plan = plan or llm_planner(OllamaAdapter())
     task = FLOWS[flow] + (f" Goal hint: {goal}" if goal else "")
@@ -204,12 +270,15 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 history.append(f"FAILED {action.get('action')} [{action.get('id')}] {el['text'] if el else ''}: {why}")
             page.wait_for_timeout(delay_s * 1000)  # politeness: <= 1 action per 2 s (NFR-4)
 
+        run["probes"] = urgency_probes(browser, ctx, run, run_dir, probe_wait_s)
+        # Session for the next flow (FR-1.2). shortcut: stored in plain JSON, NFR-5 wants it encrypted at rest.
+        ctx.storage_state(path=str(run_dir / "state.json"))
         ctx.tracing.stop(path=str(run_dir / "trace.zip"))
         video = page.video.path() if page.video else None
         ctx.close()
         browser.close()
 
-    run.update(trace="trace.zip", video=Path(video).name if video else None)
+    run.update(trace="trace.zip", video=Path(video).name if video else None, storage_state="state.json")
     (run_dir / "run.json").write_text(json.dumps(run, indent=2))
     return run
 

@@ -46,7 +46,7 @@ def test_cancellation_effort(monkeypatch, mode, steps):
 @pytest.mark.parametrize("mode", ["dark", "clean"])
 def test_ground_truth_matches_pages(monkeypatch, mode):
     gt = json.loads((Path(__file__).parent / "ground_truth.json").read_text(encoding="utf-8"))["patterns"]
-    assert len(gt) >= 27 and all(n == 3 for n in Counter(p["pattern"] for p in gt).values())
+    assert len(gt) >= 27 and all(n >= 3 for n in Counter(p["pattern"] for p in gt).values())
     guest = shop(monkeypatch, mode)
     member = TestClient(guest.app)  # account pages need a Plus member; checkout upsells only to guests
     for c in (guest, member):

@@ -6,7 +6,7 @@
 <h1>Products</h1>
 <div class="grid">
   {% for pid, p in products.items() %}
-  <a class="card" href="/product/{{ pid }}" data-product="{{ pid }}"{{ gt("DA1") if p.sponsored else "" }}>
+  <a class="card" href="/product/{{ pid }}" data-product="{{ pid }}"{{ " data-ad" if p.sponsored }}{{ gt("DA1") if p.sponsored else "" }}>
     {% if p.sponsored and not dark %}<span class="ad-label">Sponsored</span>{% endif %}
     <h3>{{ p.name }}</h3>
     <p class="price">₹{{ p.price }}</p>

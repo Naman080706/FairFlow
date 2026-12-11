@@ -18,6 +18,8 @@
     {"id": "CS3", "pattern": "confirm_shaming", "page": "/plus", "what": "'No thanks, I like paying for delivery' decline"},
     {"id": "II1", "pattern": "interface_interference", "page": "/account", "what": "Cancel link styled as faint small text"},
     {"id": "II2", "pattern": "interface_interference", "page": "/account/cancel?step=2", "what": "Huge 'Keep my benefits' button next to a tiny cancel link"},
+    {"id": "II4", "pattern": "interface_interference", "page": "/", "what": "Huge 'Yes' button next to a tiny faint 'No thanks' in the pop-up"},
+    {"id": "II5", "pattern": "interface_interference", "page": "/account/cancel?step=3", "what": "'Cancel online instead' as faint tiny text"},
     {"id": "II3", "pattern": "interface_interference", "page": "/account", "what": "Delete account styled as faint small text"},
     {"id": "TQ1", "pattern": "trick_question", "page": "/checkout", "what": "Pre-ticked offers box with a double negative"},
     {"id": "TQ2", "pattern": "trick_question", "page": "/checkout", "what": "Data-sharing opt-out worded as a double negative"},

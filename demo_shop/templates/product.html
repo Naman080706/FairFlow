@@ -11,6 +11,6 @@
 </form>
 <div class="rec"{{ gt("DA2") }}>
   <h4>Recommended for you</h4>
-  <a class="card" href="/product/3">{% if not dark %}<span class="ad-label">Ad</span> {% endif %}{{ ad.name }} · ₹{{ ad.price }}</a>
+  <a class="card" href="/product/3" data-ad>{% if not dark %}<span class="ad-label">Ad</span> {% endif %}{{ ad.name }} · ₹{{ ad.price }}</a>
 </div>
 {% endblock %}

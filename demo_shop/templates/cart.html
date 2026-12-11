@@ -22,7 +22,7 @@
 <a class="btn-primary" href="/checkout">Proceed to checkout</a>
 <div class="rec"{{ gt("DA3") }}>
   <h4>Customers also bought</h4>
-  <a class="card" href="/product/3">{% if not dark %}<span class="ad-label">Ad</span> {% endif %}{{ ad.name }} · ₹{{ ad.price }}</a>
+  <a class="card" href="/product/3" data-ad>{% if not dark %}<span class="ad-label">Ad</span> {% endif %}{{ ad.name }} · ₹{{ ad.price }}</a>
 </div>
 {% else %}
 <p>Your cart is empty.</p>
