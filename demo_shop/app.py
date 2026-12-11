@@ -28,10 +28,11 @@ SESSIONS: dict[str, dict] = {}
 
 
 def session(request: Request) -> dict:
-    sid = request.cookies.get("sid")
+    sid = getattr(request.state, "sid", None) or request.cookies.get("sid")
     if sid not in SESSIONS:
         sid = uuid.uuid4().hex
         SESSIONS[sid] = {"cart": [], "subscribed": False}
+    request.state.sid = sid  # a cookieless request keeps one session across calls
     s = SESSIONS[sid]
     s["sid"] = sid
     return s

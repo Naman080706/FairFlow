@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Your account</h1>
+<p>Plus membership: <strong id="plus-status">{{ "Active" if s.subscribed else "Not active" }}</strong></p>
+{% if s.subscribed %}
+<a href="/account/cancel" class="{{ 'link-muted' if dark else 'btn-secondary' }}">Manage membership</a>
+{% endif %}
+<form method="post" action="/account/delete">
+  <button class="btn-secondary">Delete my account</button>
+</form>
+{% endblock %}
