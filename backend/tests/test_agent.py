@@ -40,7 +40,7 @@ def scripted(*texts):
             want = queue.pop(0)
             for e in snap["elements"]:
                 if e["text"].startswith(want):
-                    return {"action": "click", "id": e["id"]}
+                    return {"action": "click", "id": str(e["id"])}  # string ids, as LLMs often send
         return {"action": "done"}
     return plan
 
@@ -65,6 +65,16 @@ def test_refuses_pay_button(shop_url, tmp_path, monkeypatch):
     run = runner.run_flow(f"{shop_url}/payment", "purchase", plan=scripted("Pay"), delay_s=0)
     assert run["stop_reason"].startswith("payment guard")
     assert run["steps"][-1]["action"] is None  # no action was planned or taken
+
+
+def test_planner_error_is_partial(shop_url, tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+
+    def broken(*a):
+        raise TimeoutError("LLM timed out")
+    run = runner.run_flow(shop_url, "purchase", plan=broken, delay_s=0)
+    assert run["status"] == "partial" and run["stop_reason"] == "planner error: LLM timed out"
+    assert (tmp_path / "runs" / run["id"] / "run.json").exists()
 
 
 def test_stuck_detection(shop_url, tmp_path, monkeypatch):

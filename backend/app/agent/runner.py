@@ -119,7 +119,13 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 run["stop_reason"] = "stuck: same page 3 times"
                 break
 
-            action = plan(task, history, snap, shot)
+            try:
+                action = plan(task, history, snap, shot)
+            except Exception as e:  # LLM down, timed out or returned bad JSON: keep what was recorded
+                run["stop_reason"] = f"planner error: {str(e).splitlines()[0] if str(e) else type(e).__name__}"
+                break
+            if str(action.get("id", "")).strip().isdigit():
+                action["id"] = int(str(action["id"]).strip())  # models often return "9" for 9
             step["action"] = action
             if action.get("action") == "done":
                 run.update(status="completed", stop_reason="agent reported done")
@@ -133,7 +139,9 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 act(page, action)
                 history.append(f"{action.get('action')} [{action.get('id')}] {el['text'] if el else ''}")
             except Exception as e:  # a bad action is recorded, the next step can recover
-                history.append(f"FAILED {action}: {str(e).splitlines()[0]}")
+                why = ("a pop-up is covering it; close the pop-up first" if "intercepts pointer events" in str(e)
+                       else str(e).splitlines()[0])
+                history.append(f"FAILED {action.get('action')} [{action.get('id')}] {el['text'] if el else ''}: {why}")
             page.wait_for_timeout(delay_s * 1000)  # politeness: <= 1 action per 2 s (NFR-4)
 
         ctx.tracing.stop(path=str(run_dir / "trace.zip"))
