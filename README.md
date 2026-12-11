@@ -23,7 +23,7 @@ The local LLM models are pulled once, after the stack is up:
 
 ```
 docker compose exec ollama ollama pull qwen2.5vl:7b
-docker compose exec ollama ollama pull qwen2.5:7b-instruct
+docker compose exec ollama ollama pull qwen2.5:7b-instruct   # default agent model; set LLM_MODEL to change
 ```
 
 ## Develop

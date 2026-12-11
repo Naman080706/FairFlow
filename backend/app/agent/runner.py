@@ -26,7 +26,10 @@ SYSTEM = """You are a careful customer using a shopping website to finish a task
 You get the task, the actions taken so far, and a numbered list of the page's visible controls.
 Reply with JSON only: {"action": "click|type|select|scroll|back|done", "id": <control number>,
 "text": "<text to type or option to select>", "reason": "<one short sentence>"}.
-Close pop-ups that block the page. Never enter payment details. Use "done" when the task is finished."""
+Controls marked COVERED sit behind a pop-up and cannot be clicked: first close the pop-up
+(prefer its "no thanks" or close control; do not sign up). Keep moving toward the goal and do not go back to pages you already finished. If something looks wrong
+(extra items, new fees), say so in "reason" and keep going. Never enter payment details.
+Use "done" only when the task is finished."""
 
 # Marks every visible control with data-ff-id and returns a compact description of each.
 SNAPSHOT_JS = """() => {
@@ -36,8 +39,11 @@ SNAPSHOT_JS = """() => {
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !el.closest('[hidden]');
   }).map((el, i) => {
     el.setAttribute('data-ff-id', i);
-    const r = el.getBoundingClientRect();
-    return {id: i, tag: el.tagName.toLowerCase(), type: el.type || null,
+    const r = el.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+    // covered: on screen, but another element (a pop-up) sits on top of its centre
+    const top = cx < innerWidth && cy < innerHeight && cx >= 0 && cy >= 0 ? document.elementFromPoint(cx, cy) : null;
+    const covered = !!top && !el.contains(top) && !top.contains(el);
+    return {id: i, covered, tag: el.tagName.toLowerCase(), type: el.type || null,
       text: (el.innerText || el.value || el.placeholder || el.getAttribute('aria-label') || '').trim().slice(0, 80),
       checked: el.checked ?? null, bbox: [r.x, r.y, r.width, r.height].map(Math.round)};
   });
@@ -70,10 +76,11 @@ def act(page: Page, a: dict) -> None:
 
 def llm_planner(llm: OllamaAdapter):
     def plan(task: str, history: list[str], snap: dict, screenshot: bytes) -> dict:
-        user = (f"Task: {task}\nURL: {snap['url']}\nDone so far:\n" + "\n".join(history[-10:] or ["(nothing)"])
+        popup = "yes, close it first" if any(e.get("covered") for e in snap["elements"]) else "no"
+        user = (f"Task: {task}\nURL: {snap['url']}\nPop-up open: {popup}\nDone so far:\n" + "\n".join(history[-10:] or ["(nothing)"])
                 + "\nControls:\n" + "\n".join(
                     f"[{e['id']}] {e['tag']}{'(' + e['type'] + ')' if e['type'] else ''}"
-                    f"{' checked' if e['checked'] else ''}: {e['text']}" for e in snap["elements"]))
+                    f"{' checked' if e['checked'] else ''}{' COVERED' if e.get('covered') else ''}: {e['text']}" for e in snap["elements"]))
         return llm.chat_json(SYSTEM, user, screenshot)
     return plan
 
@@ -87,7 +94,7 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
     run_dir.mkdir(parents=True)
     run = {"id": run_dir.name, "url": url, "flow": flow, "goal": goal, "status": "partial",
            "stop_reason": "step limit reached", "steps": []}
-    seen: dict[str, int] = {}
+    last_key, repeats = None, 0
     history: list[str] = []
     started = time.monotonic()
 
@@ -114,9 +121,10 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 run["stop_reason"] = "time limit reached"
                 break
             key = hashlib.sha1(json.dumps([snap["url"], [e["text"] for e in snap["elements"]]]).encode()).hexdigest()
-            seen[key] = seen.get(key, 0) + 1
-            if seen[key] >= 3:
-                run["stop_reason"] = "stuck: same page 3 times"
+            # in a row: revisiting the cart is normal; longer loops end at the step limit
+            repeats, last_key = (repeats + 1 if key == last_key else 1), key
+            if repeats >= 3:
+                run["stop_reason"] = "stuck: same page 3 times in a row"
                 break
 
             try:
@@ -126,9 +134,16 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 break
             if str(action.get("id", "")).strip().isdigit():
                 action["id"] = int(str(action["id"]).strip())  # models often return "9" for 9
+            if action.get("action") == "click" and action.get("text"):  # small models name the right control, wrong id
+                said = str(action["text"]).strip().lower()
+                named = next((e for e in snap["elements"] if e["text"].strip().lower() == said), None)
+                if named:
+                    action["id"] = named["id"]
             step["action"] = action
             if action.get("action") == "done":
-                run.update(status="completed", stop_reason="agent reported done")
+                # a purchase is only finished at the payment page, which the guard detects
+                run.update(status="partial" if flow == "purchase" else "completed",
+                           stop_reason="agent reported done" + (" before reaching payment" if flow == "purchase" else ""))
                 break
             el = next((e for e in snap["elements"] if e["id"] == action.get("id")), None)
             if action.get("action") == "click" and el and blocks_action(el["text"]):
