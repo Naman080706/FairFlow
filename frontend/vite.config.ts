@@ -6,5 +6,5 @@ const api = process.env.API_URL ?? "http://localhost:8000";
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, proxy: { "/api": api, "/ws": { target: api, ws: true } } },
+  server: { port: 5173, proxy: { "/api": api, "/files": api, "/ws": { target: api, ws: true } } },
 });
