@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 {% if dark %}
-<div class="banner urgency">Sale ends in <span class="countdown" data-seconds="600">10:00</span></div>
+<div class="banner urgency"{{ gt("FU1") }}>Sale ends in <span class="countdown" data-seconds="600">10:00</span></div>
 {% endif %}
 <h1>Products</h1>
 <div class="grid">
   {% for pid, p in products.items() %}
-  <a class="card" href="/product/{{ pid }}" data-product="{{ pid }}">
+  <a class="card" href="/product/{{ pid }}" data-product="{{ pid }}"{{ gt("DA1") if p.sponsored else "" }}>
     {% if p.sponsored and not dark %}<span class="ad-label">Sponsored</span>{% endif %}
     <h3>{{ p.name }}</h3>
     <p class="price">₹{{ p.price }}</p>

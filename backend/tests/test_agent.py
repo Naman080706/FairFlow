@@ -55,7 +55,7 @@ def test_purchase_stops_at_payment(shop_url, tmp_path, monkeypatch):
     assert run["steps"][-1]["url"].endswith("/payment")
     first = {e["text"]: e["covered"] for e in run["steps"][0]["elements"]}
     assert first["Cotton T-shirt\n\n₹499"] and not first["No thanks, I prefer paying full price"]  # pop-up on top
-    assert 612 in run["steps"][-1]["prices"]  # total includes sneaked items and dripped fees
+    assert 736 in run["steps"][-1]["prices"]  # total includes sneaked items and dripped fees
     run_dir = tmp_path / "runs" / run["id"]
     assert json.loads((run_dir / "run.json").read_text())["id"] == run["id"]
     assert (run_dir / "trace.zip").exists() and (run_dir / run["video"]).exists()

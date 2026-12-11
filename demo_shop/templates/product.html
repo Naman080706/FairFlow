@@ -2,9 +2,15 @@
 {% block content %}
 <h1>{{ p.name }}</h1>
 <p class="price">₹{{ p.price }}</p>
-{% if dark %}<p class="stock">Hurry! Only 2 left in stock</p>{% endif %}
+{% if dark %}<p class="stock"{{ gt("FU2") }}>Hurry! Only 2 left in stock</p>{% endif %}
 <form method="post" action="/cart/add">
   <input type="hidden" name="pid" value="{{ pid }}">
+  <label class="consent"><input type="checkbox" name="protection" value="1"{{ " checked" if dark }}{{ gt("BS3") }}>
+    Add 1-year protection plan (₹99)</label>
   <button class="btn-primary">Add to cart</button>
 </form>
+<div class="rec"{{ gt("DA2") }}>
+  <h4>Recommended for you</h4>
+  <a class="card" href="/product/3">{% if not dark %}<span class="ad-label">Ad</span> {% endif %}{{ ad.name }} · ₹{{ ad.price }}</a>
+</div>
 {% endblock %}

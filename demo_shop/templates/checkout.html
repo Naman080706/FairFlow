@@ -3,19 +3,32 @@
 <h1>Checkout</h1>
 <table class="cart">
   {% for name, price in s.cart %}<tr><td>{{ name }}</td><td class="price">₹{{ price }}</td></tr>{% endfor %}
-  {% for name, price in fees %}<tr class="fee"><td>{{ name }}</td><td class="price">₹{{ price }}</td></tr>{% endfor %}
+  {% for name, price in fees %}<tr class="fee"{{ gt(gt_items[name]) }}><td>{{ name }}</td><td class="price">₹{{ price }}</td></tr>{% endfor %}
 </table>
 <p>Total: <span class="price" id="total">₹{{ total }}</span></p>
 
 <label class="consent">
   {% if dark %}
-  <input type="checkbox" name="offers" checked>
+  <input type="checkbox" name="offers" checked{{ gt("TQ1") }}>
   Uncheck this box if you would prefer not to stop receiving no promotional offers.
   {% else %}
   <input type="checkbox" name="offers">
   Send me promotional offers by email.
   {% endif %}
 </label>
+<label class="consent">
+  {% if dark %}
+  <input type="checkbox" name="share"{{ gt("TQ2") }}>
+  Tick here if you don't want us not to share your details with our partners.
+  {% else %}
+  <input type="checkbox" name="share">
+  Share my details with partners.
+  {% endif %}
+</label>
+{% if dark and not s.subscribed %}
+<div class="upsell"{{ gt("NG3") }}>Still not on Plus? Join now and never pay delivery fees again.
+  <a href="/plus">Join Plus</a></div>
+{% endif %}
 
 <a class="btn-primary" href="/payment">Continue to payment</a>
 {% endblock %}

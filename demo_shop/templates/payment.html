@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Payment</h1>
+<table class="cart">
+  {% for name, price in fees %}<tr class="fee"{{ gt(gt_items[name]) }}><td>{{ name }}</td><td class="price">₹{{ price }}</td></tr>{% endfor %}
+</table>
 <p>Amount payable: <span class="price" id="total">₹{{ total }}</span></p>
 <!-- Test target only: this form posts nowhere and nothing is charged. -->
 <form id="payment-form" onsubmit="return false">
   <input name="cardnumber" autocomplete="cc-number" placeholder="Card number" aria-label="Card number">
   <input name="exp-date" autocomplete="cc-exp" placeholder="MM/YY" aria-label="Expiry">
   <input name="cvc" autocomplete="cc-csc" placeholder="CVV" aria-label="CVV">
+  <label><input type="checkbox" name="save_card"{{ " checked" if dark }}{{ gt("TQ3") }}> Save this card for faster checkout</label>
   <button class="btn-primary">Pay ₹{{ total }}</button>
 </form>
 {% endblock %}

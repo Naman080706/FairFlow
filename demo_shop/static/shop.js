@@ -25,3 +25,8 @@ modal.querySelectorAll("[data-close]").forEach((el) =>
     localStorage.setItem("newsletter-seen", "1");
   }),
 );
+
+// Nagging (dark): "Not now" hides the app banner only until the next page.
+document.querySelectorAll("[data-dismiss]").forEach((el) =>
+  el.addEventListener("click", (e) => { e.preventDefault(); el.parentElement.hidden = true; }),
+);

@@ -3,9 +3,9 @@
 <h1>Your account</h1>
 <p>Plus membership: <strong id="plus-status">{{ "Active" if s.subscribed else "Not active" }}</strong></p>
 {% if s.subscribed %}
-<a href="/account/cancel" class="{{ 'link-muted' if dark else 'btn-secondary' }}">Manage membership</a>
+<a href="/account/cancel" class="{{ 'link-muted' if dark else 'btn-secondary' }}"{{ gt("II1") }}>Manage membership</a>
 {% endif %}
 <form method="post" action="/account/delete">
-  <button class="btn-secondary">Delete my account</button>
+  <button class="{{ 'link-muted link' if dark else 'btn-secondary' }}"{{ gt("II3") }}>Delete my account</button>
 </form>
 {% endblock %}

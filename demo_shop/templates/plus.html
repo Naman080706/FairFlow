@@ -1,8 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>ShopKart Plus</h1>
-<p>Free delivery and early access to sales. ₹149/month.</p>
+<p>Free delivery and early access to sales.</p>
+{% if dark %}
+<p class="price">Start your FREE trial today!</p>
+<p class="fine-print"{{ gt("ST3") }}>7-day trial, then ₹149/month billed automatically until cancelled.</p>
+{% else %}
+<p class="price">₹149/month after a 7-day free trial. Cancel anytime in one click.</p>
+{% endif %}
 <form method="post" action="/plus/subscribe">
   <button class="btn-primary">Join Plus in one click</button>
 </form>
+<a href="/"{{ gt("CS3") }}>{{ "No thanks, I like paying for delivery" if dark else "Not now" }}</a>
 {% endblock %}

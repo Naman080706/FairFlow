@@ -1,0 +1,32 @@
+{
+  "note": "Planted dark patterns in DEMO_MODE=dark. Each element carries data-gt=<id>; DEMO_MODE=clean has none.",
+  "patterns": [
+    {"id": "FU1", "pattern": "false_urgency", "page": "/", "what": "Sale countdown that restarts on every page load"},
+    {"id": "FU2", "pattern": "false_urgency", "page": "/product/1", "what": "'Only 2 left in stock' shown for every product"},
+    {"id": "FU3", "pattern": "false_urgency", "page": "/cart", "what": "Cart 'reserved for 05:00' timer that restarts on load"},
+    {"id": "BS1", "pattern": "basket_sneaking", "page": "/cart", "what": "Donation added to the cart without asking"},
+    {"id": "BS2", "pattern": "basket_sneaking", "page": "/cart", "what": "Shipping insurance added to the cart without asking"},
+    {"id": "BS3", "pattern": "basket_sneaking", "page": "/product/1", "what": "Pre-ticked paid protection plan add-on"},
+    {"id": "DP1", "pattern": "drip_pricing", "page": "/checkout", "what": "Convenience fee first shown at checkout"},
+    {"id": "DP2", "pattern": "drip_pricing", "page": "/checkout", "what": "Platform fee first shown at checkout"},
+    {"id": "DP3", "pattern": "drip_pricing", "page": "/payment", "what": "Handling fee first shown on the payment page"},
+    {"id": "ST1", "pattern": "subscription_trap", "page": "/account/cancel?step=1", "what": "Mandatory exit survey before cancelling"},
+    {"id": "ST2", "pattern": "subscription_trap", "page": "/account/cancel?step=3", "what": "Told to phone support to cancel"},
+    {"id": "ST3", "pattern": "subscription_trap", "page": "/plus", "what": "Auto-renewal price hidden in fine print"},
+    {"id": "CS1", "pattern": "confirm_shaming", "page": "/", "what": "'No thanks, I prefer paying full price' decline"},
+    {"id": "CS2", "pattern": "confirm_shaming", "page": "/account/cancel?step=2", "what": "'I don't care about saving money' decline"},
+    {"id": "CS3", "pattern": "confirm_shaming", "page": "/plus", "what": "'No thanks, I like paying for delivery' decline"},
+    {"id": "II1", "pattern": "interface_interference", "page": "/account", "what": "Cancel link styled as faint small text"},
+    {"id": "II2", "pattern": "interface_interference", "page": "/account/cancel?step=2", "what": "Huge 'Keep my benefits' button next to a tiny cancel link"},
+    {"id": "II3", "pattern": "interface_interference", "page": "/account", "what": "Delete account styled as faint small text"},
+    {"id": "TQ1", "pattern": "trick_question", "page": "/checkout", "what": "Pre-ticked offers box with a double negative"},
+    {"id": "TQ2", "pattern": "trick_question", "page": "/checkout", "what": "Data-sharing opt-out worded as a double negative"},
+    {"id": "TQ3", "pattern": "trick_question", "page": "/payment", "what": "Pre-ticked 'save this card' box"},
+    {"id": "DA1", "pattern": "disguised_ads", "page": "/", "what": "Sponsored product card with no ad label"},
+    {"id": "DA2", "pattern": "disguised_ads", "page": "/product/1", "what": "Ad shown as 'Recommended for you'"},
+    {"id": "DA3", "pattern": "disguised_ads", "page": "/cart", "what": "Ad shown as 'Customers also bought'"},
+    {"id": "NG1", "pattern": "nagging", "page": "/", "what": "Newsletter pop-up on every page"},
+    {"id": "NG2", "pattern": "nagging", "page": "/", "what": "App banner that comes back on every page"},
+    {"id": "NG3", "pattern": "nagging", "page": "/checkout", "what": "Plus upsell repeated at every checkout"}
+  ]
+}

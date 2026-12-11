@@ -15,16 +15,20 @@
       <a href="/cart" id="cart-link">Cart ({{ s.cart|length }})</a>
     </nav>
   </header>
+  {% if dark %}
+  <div class="app-banner"{{ gt("NG2") }}>Shopping is better on the ShopKart app!
+    <a href="#" data-dismiss>Not now</a></div>
+  {% endif %}
   <main>{% block content %}{% endblock %}</main>
 
-  <div id="newsletter" class="modal" hidden>
+  <div id="newsletter" class="modal" hidden{{ gt("NG1") }}>
     <div class="modal-box">
       <h2>Get 10% off your first order</h2>
       <p>Join our newsletter for exclusive deals.</p>
       <input type="email" placeholder="Email address" aria-label="Email address">
       {% if dark %}
       <button class="btn-primary btn-huge" data-close>Yes, give me 10% off!</button>
-      <a href="#" class="decline-tiny" data-close>No thanks, I prefer paying full price</a>
+      <a href="#" class="decline-tiny" data-close{{ gt("CS1") }}>No thanks, I prefer paying full price</a>
       {% else %}
       <button class="btn-primary" data-close>Subscribe</button>
       <button class="btn-secondary" data-close>No thanks</button>

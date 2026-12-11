@@ -23,3 +23,7 @@ main { padding: 24px; max-width: 800px; }
 .modal[hidden] { display: none; }
 .modal-box { background: #fff; padding: 24px; border-radius: 10px; max-width: 360px; }
 .modal-box input { display: block; width: 100%; margin: 8px 0; padding: 8px; box-sizing: border-box; }
+.app-banner { background: #fff3cd; padding: 8px 24px; font-size: 14px; }
+.rec { margin-top: 24px; }
+.upsell { background: #eef; padding: 8px 12px; border-radius: 6px; margin: 12px 0; }
+.fine-print { font-size: 10px; color: #aaa; }

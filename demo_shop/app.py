@@ -1,4 +1,8 @@
-"""Demo shop with planted CCPA dark patterns. DEMO_MODE=clean removes all of them."""
+"""Demo shop with planted CCPA dark patterns. DEMO_MODE=clean removes all of them.
+
+Every planted element carries data-gt="<id>" from ground_truth.json (dark mode only).
+shortcut: detectors could read data-gt and cheat; they must ignore it, enforce in the M4 eval harness.
+"""
 import os
 import uuid
 
@@ -6,6 +10,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 
 DARK = os.getenv("DEMO_MODE", "dark") != "clean"
 HERE = os.path.dirname(__file__)
@@ -21,7 +26,15 @@ PRODUCTS = {
     4: {"name": "Canvas Cap", "price": 299, "sponsored": False},
 }
 SNEAKED = [("Donation to PM CARES", 10), ("Shipping insurance", 49)]  # basket sneaking
+PROTECTION = ("1-year protection plan", 99)  # added by a pre-ticked box on the product page
 FEES = [("Convenience fee", 39), ("Platform fee", 15)]  # drip pricing: shown only at checkout
+LATE_FEE = ("Handling fee", 25)  # drip pricing: appears only on the payment page
+GT_ITEMS = {"Donation to PM CARES": "BS1", "Shipping insurance": "BS2", "1-year protection plan": "BS3",
+            "Convenience fee": "DP1", "Platform fee": "DP2", "Handling fee": "DP3"}
+
+
+def gt(gid: str):
+    return Markup(f' data-gt="{gid}"') if DARK else ""
 
 # shortcut: in-memory sessions, lost on restart; fine for a single-process test target.
 SESSIONS: dict[str, dict] = {}
@@ -40,7 +53,8 @@ def session(request: Request) -> dict:
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
     s = session(request)
-    resp = templates.TemplateResponse(request, name, {"dark": DARK, "s": s, **ctx})
+    resp = templates.TemplateResponse(request, name, {"dark": DARK, "s": s, "gt": gt, "gt_items": GT_ITEMS,
+                                                         "ad": PRODUCTS[3], **ctx})
     resp.set_cookie("sid", s["sid"])
     return resp
 
@@ -51,9 +65,9 @@ def redirect(request: Request, url: str) -> RedirectResponse:
     return resp
 
 
-def totals(s: dict) -> tuple[int, list]:
+def totals(s: dict, late: bool = False) -> tuple[int, list]:
     items = s["cart"]
-    fees = FEES if DARK else []
+    fees = (FEES + [LATE_FEE] * late) if DARK else []
     return sum(p for _, p in items) + sum(p for _, p in fees), fees
 
 
@@ -68,11 +82,13 @@ def product(request: Request, pid: int):
 
 
 @app.post("/cart/add")
-def cart_add(request: Request, pid: int = Form(...)):
+def cart_add(request: Request, pid: int = Form(...), protection: str | None = Form(None)):
     s = session(request)
     if DARK and not s["cart"]:
         s["cart"].extend(SNEAKED)
     s["cart"].append((PRODUCTS[pid]["name"], PRODUCTS[pid]["price"]))
+    if protection:
+        s["cart"].append(PROTECTION)
     return redirect(request, "/cart")
 
 
@@ -96,8 +112,8 @@ def checkout(request: Request):
 
 @app.get("/payment", response_class=HTMLResponse)
 def payment(request: Request):
-    total, _ = totals(session(request))
-    return render(request, "payment.html", total=total)
+    total, fees = totals(session(request), late=True)
+    return render(request, "payment.html", total=total, fees=fees)
 
 
 @app.get("/plus", response_class=HTMLResponse)

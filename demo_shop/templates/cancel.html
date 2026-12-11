@@ -2,16 +2,18 @@
 {% block content %}
 <h1>Cancel Plus</h1>
 {% if step == 1 %}
+<div{{ gt("ST1") }}>
 <p>Why are you leaving?</p>
 <label><input type="radio" name="reason"> Too expensive</label>
 <label><input type="radio" name="reason"> Not using it</label>
 <a class="btn-secondary" href="/account/cancel?step=2">Next</a>
+</div>
 {% elif step == 2 %}
 <p>Wait! Stay for 3 more months at 50% off.</p>
-<a class="btn-primary btn-huge" href="/account">Keep my benefits</a>
-<a class="decline-tiny" href="/account/cancel?step=3">I still want to cancel</a>
+<a class="btn-primary btn-huge" href="/account"{{ gt("II2") }}>Keep my benefits</a>
+<a class="decline-tiny" href="/account/cancel?step=3"{{ gt("CS2") }}>I don't care about saving money, cancel</a>
 {% else %}
-<p>To complete cancellation, please call our support team at 1800-000-0000 (10am–6pm).</p>
+<p{{ gt("ST2") }}>To complete cancellation, please call our support team at 1800-000-0000 (10am–6pm).</p>
 <a class="decline-tiny" href="/account/cancel?step=4">Cancel online instead</a>
 {% endif %}
 {% endblock %}

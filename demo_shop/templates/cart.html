@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Your cart</h1>
+{% if dark and s.cart %}<p class="stock"{{ gt("FU3") }}>Items in your cart are reserved for
+  <span class="countdown" data-seconds="300">05:00</span> minutes</p>{% endif %}
 {% if s.cart %}
 <table class="cart">
   {% for name, price in s.cart %}
-  <tr>
+  <tr{{ gt(gt_items[name]) if name in gt_items else "" }}>
     <td>{{ name }}</td>
     <td class="price">₹{{ price }}</td>
     <td>
@@ -18,6 +20,10 @@
 </table>
 <p>Subtotal: <span class="price" id="subtotal">₹{{ subtotal }}</span></p>
 <a class="btn-primary" href="/checkout">Proceed to checkout</a>
+<div class="rec"{{ gt("DA3") }}>
+  <h4>Customers also bought</h4>
+  <a class="card" href="/product/3">{% if not dark %}<span class="ad-label">Ad</span> {% endif %}{{ ad.name }} · ₹{{ ad.price }}</a>
+</div>
 {% else %}
 <p>Your cart is empty.</p>
 {% endif %}
