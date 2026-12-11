@@ -1,0 +1,58 @@
+x-backend-env: &backend-env
+  DATABASE_URL: postgresql+psycopg://fairflow:fairflow@db:5432/fairflow
+  REDIS_URL: redis://redis:6379/0
+  OLLAMA_URL: http://ollama:11434
+  DATA_DIR: /data
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: fairflow
+      POSTGRES_PASSWORD: fairflow
+      POSTGRES_DB: fairflow
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fairflow"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # Models are pulled separately: docker compose exec ollama ollama pull qwen2.5vl:7b
+  ollama:
+    image: ollama/ollama
+    volumes: [ollama:/root/.ollama]
+
+  api:
+    build: ./backend
+    environment: *backend-env
+    volumes: [files:/data]
+    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  worker:
+    build: ./backend
+    command: celery -A app.workers worker --loglevel=info
+    environment: *backend-env
+    volumes: [files:/data]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  web:
+    build: ./frontend
+    ports: ["5173:5173"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  ollama:
+  files:
