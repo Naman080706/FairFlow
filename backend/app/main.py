@@ -57,6 +57,7 @@ class AuditIn(BaseModel):
     goal: str = Field("", max_length=300)
     step_limit: int = Field(40, ge=1, le=200)  # FR-1.3
     time_limit_s: int = Field(600, ge=30, le=3600)
+    start: bool = True  # false: wait for "Log in first", then POST /start
 
 
 class ReviewIn(BaseModel):
@@ -105,8 +106,37 @@ def create_audit(body: AuditIn, s=Depends(db)) -> dict:
               step_limit=body.step_limit, time_limit_s=body.time_limit_s)
     s.add(a)
     s.commit()
+    if body.start:
+        start_audit(a.id)
+    return audit_out(a)
+
+
+@app.post("/api/audits/{audit_id}/start", status_code=202)
+def start_queued(audit_id: int, s=Depends(db)) -> dict:
+    a = get_audit_or_404(audit_id, s)
+    if a.status != "queued":
+        raise HTTPException(409, f"audit is already {a.status}")
     start_audit(a.id)
     return audit_out(a)
+
+
+@app.post("/api/audits/{audit_id}/session", status_code=202)
+def open_login_window(audit_id: int, s=Depends(db)) -> dict:
+    """FR-1.2 / US-13: a browser window opens on the site; log in, then close it."""
+    from app import session
+    a = get_audit_or_404(audit_id, s)
+    if a.status != "queued":
+        raise HTTPException(409, "log in before the audit starts")
+    if not session.status(audit_id)["open"]:
+        session.start(audit_id, a.url)
+    return session.status(audit_id)
+
+
+@app.get("/api/audits/{audit_id}/session")
+def login_status(audit_id: int, s=Depends(db)) -> dict:
+    from app import session
+    get_audit_or_404(audit_id, s)
+    return session.status(audit_id)
 
 
 @app.get("/api/audits")

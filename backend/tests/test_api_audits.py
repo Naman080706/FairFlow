@@ -112,3 +112,24 @@ def test_summary_and_pdf_report(monkeypatch, shop_url, tmp_path):
     from pathlib import Path
     data = (Path(tmp_path) / "audits" / str(a["id"]) / "report.pdf").read_bytes()
     assert pdf.endswith("report.pdf") and data.startswith(b"%PDF") and len(data) > 20_000  # has screenshots
+
+
+def test_login_session_is_used_by_the_audit(monkeypatch, shop_url, tmp_path):
+    from app import session
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+    started = []
+    monkeypatch.setattr(main, "start_audit", started.append)
+    a = c.post("/api/audits", json={"url": shop_url, "flows": ["cancellation"], "start": False}).json()
+    assert started == [] and c.get(f"/api/audits/{a['id']}/session").json() == {"open": False, "saved": False}
+
+    def log_in(page):  # stands in for the user: become a Plus member, then close the window
+        page.request.post(f"{shop_url}/plus/subscribe")
+        page.close()
+    session.capture(a["id"], shop_url, headless=True, on_open=log_in)
+    assert c.get(f"/api/audits/{a['id']}/session").json()["saved"]
+
+    assert c.post(f"/api/audits/{a['id']}/start").status_code == 202 and started == [a["id"]]
+    audit.execute(a["id"], plan=pick_tshirt, llm=None, delay_s=0, probe_wait_s=1)
+    run = c.get(f"/api/audits/{a['id']}").json()["flow_runs"][0]
+    assert run["stop_reason"] == "goal reached: page says 'Not active'"  # it was subscribed thanks to the session
+    assert c.post(f"/api/audits/{a['id']}/start").status_code == 409
