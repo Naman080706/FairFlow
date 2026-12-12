@@ -56,7 +56,9 @@ npm run dev
 
 ## Run an audit
 
-With the API, Ollama and the demo shop running, start an audit through the API (the web app's audit screens come in M3):
+With the API, Ollama and the demo shop running, open http://localhost:5173, choose **New audit**, pick the flows and press **Start audit**. The audit page shows the live run, then the flow timeline (review each finding there), evidence views and the compliance summary with PDF, CSV and JSON export. **Log in first** opens a browser window for sites that need an account; it works when the API runs on your own machine, not inside Docker.
+
+The same through the API:
 
 ```
 curl -X POST http://localhost:8000/api/audits -H "Content-Type: application/json" -d "{\"url\": \"http://localhost:8100\", \"flows\": [\"purchase\", \"subscription\", \"cancellation\", \"account_deletion\"], \"goal\": \"buy the cheapest T-shirt\"}"
