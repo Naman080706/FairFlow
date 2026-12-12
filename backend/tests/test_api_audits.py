@@ -33,6 +33,8 @@ def test_audit_end_to_end(monkeypatch, shop_url, tmp_path):
 
     steps = c.get(f"/api/audits/{a['id']}/steps").json()[0]["steps"]
     assert steps[0]["screenshot"].startswith("/files/runs/") and steps[-1]["url"].endswith("/payment")
+    totals = [st["total"] for st in steps if st["total"] is not None]
+    assert totals[0] == 499 and totals[-1] == 736  # price drift: product price, then the payable total
 
     fs = c.get(f"/api/audits/{a['id']}/findings", params={"category": "drip_pricing"}).json()
     assert all(f["review_status"] == "needs_review" and f["evidence"] for f in fs)

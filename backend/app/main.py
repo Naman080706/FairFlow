@@ -2,6 +2,7 @@ import asyncio
 import csv
 import io
 import json
+import re
 import threading
 from collections import Counter
 from pathlib import Path
@@ -16,7 +17,7 @@ from sqlalchemy import select
 from app import __version__, progress
 from app.config import settings
 from app.db import Audit, Finding, SessionLocal, migrate
-from app.detectors.dynamic import effort
+from app.detectors.dynamic import ADD as ADD_TO_CART, effort
 
 migrate()
 app = FastAPI(title="FairFlow", version=__version__)
@@ -86,6 +87,7 @@ def audit_out(a: Audit) -> dict:
             "created_at": a.created_at, "started_at": a.started_at, "finished_at": a.finished_at,
             "llm_model": a.llm_model, "prompt_version": a.prompt_version, "temperature": a.temperature,
             "app_version": a.app_version, "findings": len(a.findings), "findings_by_category": dict(by_cat),
+            "findings_by_confidence": dict(Counter(f.confidence for f in a.findings)),
             "flow_runs": [{"id": r.id, "flow": r.flow_type, "status": r.status, "steps": r.step_count,
                            "stop_reason": r.stop_reason,
                            "effort": effort({"steps": [{"action": st.action} for st in r.steps]}),  # clicks, for US-06
@@ -154,8 +156,22 @@ def audit_steps(audit_id: int, s=Depends(db)) -> list[dict]:
     a = get_audit_or_404(audit_id, s)
     return [{"flow_run_id": r.id, "flow": r.flow_type, "steps": [
         {"id": st.id, "index": st.index, "url": st.url, "action": st.action, "cart": st.cart_state,
-         "prices": st.prices, "screenshot": f"/files/runs/{r.run_key}/{st.screenshot_path}"} for st in r.steps]}
+         "prices": st.prices, "total": step_total(st),
+         "screenshot": f"/files/runs/{r.run_key}/{st.screenshot_path}"} for st in r.steps]}
         for r in a.flow_runs]
+
+
+TOTAL = re.compile(r"(?:amount payable|grand total|order total|total|subtotal)\W{0,5}(?:₹|Rs\.?|INR)\s?([\d,]+(?:\.\d+)?)", re.I)
+
+
+def step_total(st) -> float | None:
+    """US-04: the price the user is shown at this step: the page's total, or the product price where it
+    was added to the cart. None on pages without a price to follow."""
+    found = TOTAL.findall(st.dom_snapshot.get("page_text") or "")
+    if found:
+        return float(found[-1].replace(",", ""))
+    el = next((e for e in st.dom_snapshot.get("elements", []) if st.action and e["id"] == st.action.get("id")), None)
+    return st.prices[0] if el and ADD_TO_CART.match(el["text"]) and st.prices else None
 
 
 def finding_out(f: Finding) -> dict:
