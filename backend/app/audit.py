@@ -2,7 +2,7 @@
 import traceback
 from pathlib import Path
 
-from app import __version__
+from app import __version__, progress
 from app.agent import runner
 from app.agent.runner import FLOWS, run_flow
 from app.config import settings
@@ -20,9 +20,19 @@ def run_flows(url: str, flows: list[str], goal: str = "", plan=None, storage_sta
     runs = []
     for flow in sorted(flows, key=ORDER.index):
         run = run_flow(url, flow, goal if flow == "purchase" else "", plan=plan, storage_state=storage_state, **kw)
-        storage_state = str(Path(settings.data_dir) / "runs" / run["id"] / run["storage_state"])
+        storage_state = _state(run)
         runs.append(run)
     return runs
+
+
+def _state(run: dict) -> str:
+    return str(Path(settings.data_dir) / "runs" / run["id"] / run["storage_state"])
+
+
+def audit_state(audit: Audit) -> str | None:
+    """The login session saved with "Log in first" (FR-1.2), if any."""
+    p = progress.audit_dir(audit.id) / "session.json"
+    return str(p) if p.exists() else None
 
 
 def execute(audit_id: int, plan=None, llm="default", **kw) -> None:
@@ -37,8 +47,14 @@ def execute(audit_id: int, plan=None, llm="default", **kw) -> None:
             if llm == "default":
                 from app.llm.ollama import OllamaAdapter
                 llm = OllamaAdapter()
-            runs = run_flows(audit.url, audit.flows, audit.goal, plan=plan, step_limit=audit.step_limit,
-                             time_limit_s=audit.time_limit_s, **kw)
+            on_step = progress.tracker(audit_id)
+            runs = []
+            for flow in sorted(audit.flows, key=ORDER.index):  # same chaining as run_flows, stoppable between flows
+                if progress.stop_requested(audit_id):
+                    break
+                runs += run_flows(audit.url, [flow], audit.goal, plan=plan, step_limit=audit.step_limit,
+                                  time_limit_s=audit.time_limit_s, on_step=on_step,
+                                  storage_state=_state(runs[-1]) if runs else audit_state(audit), **kw)
             save(db, audit, runs, run_all(runs, llm))
             audit.status = "done"
         except Exception:  # keep what was saved and tell the user why it stopped

@@ -201,8 +201,9 @@ def llm_planner(llm: OllamaAdapter):
 
 def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str | None = None,
              step_limit: int = 40, time_limit_s: int = 600, delay_s: float = 2.0, headless: bool = True,
-             probe_wait_s: float = 60) -> dict:
-    """Run one flow and record every step (FR-2.1 to FR-2.6). Returns the run record, also saved as run.json."""
+             probe_wait_s: float = 60, on_step=None) -> dict:
+    """Run one flow and record every step (FR-2.1 to FR-2.6). Returns the run record, also saved as run.json.
+    on_step(run, step) is called as each step is recorded; returning False stops the run (stop button)."""
     plan = plan or llm_planner(OllamaAdapter())
     task = FLOWS[flow] + (f" Goal hint: {goal}" if goal else "")
     run_dir = Path(settings.data_dir) / "runs" / uuid.uuid4().hex[:12]
@@ -229,6 +230,9 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
             (run_dir / f"step_{i:03d}.png").write_bytes(shot)
             step = {"index": i, **snap, "screenshot": f"step_{i:03d}.png", "action": None}
             run["steps"].append(step)
+            if on_step and on_step(run, step) is False:
+                run["stop_reason"] = "stopped by the user"
+                break
 
             if reason := payment_page_reason(page.url, page.content()):
                 run.update(status="completed" if flow == "purchase" else "partial",

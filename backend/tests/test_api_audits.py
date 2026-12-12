@@ -42,3 +42,32 @@ def test_audit_end_to_end(monkeypatch, shop_url, tmp_path):
     assert c.patch(f"/api/findings/{fs[0]['id']}", json={"review_status": "maybe"}).status_code == 422
     assert c.patch("/api/findings/999999", json={"review_status": "confirmed"}).status_code == 404
     assert c.get("/api/audits/999999").status_code == 404
+
+
+def test_progress_stop_and_websocket(monkeypatch, shop_url, tmp_path):
+    from app import progress
+    monkeypatch.setattr(main, "start_audit", lambda i: None)
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+    a = c.post("/api/audits", json={"url": shop_url, "flows": ["purchase", "subscription"]}).json()
+    seen = []
+    real = progress.tracker
+
+    def tracker(audit_id):  # ask to stop once the third step is recorded
+        inner = real(audit_id)
+
+        def on_step(run, step):
+            seen.append(step["index"])
+            if len(seen) == 3:
+                c.post(f"/api/audits/{audit_id}/stop")
+            return inner(run, step)
+        return on_step
+    monkeypatch.setattr(progress, "tracker", tracker)
+    audit.execute(a["id"], plan=pick_tshirt, llm=None, delay_s=0, probe_wait_s=1)
+
+    got = c.get(f"/api/audits/{a['id']}").json()
+    assert [r["flow"] for r in got["flow_runs"]] == ["purchase"]  # the second flow never started
+    assert got["flow_runs"][0]["stop_reason"] == "stopped by the user" and got["flow_runs"][0]["steps"] == 3
+    with c.websocket_connect(f"/ws/audits/{a['id']}") as ws:
+        ev = ws.receive_json()
+    assert ev["status"] == "done" and ev["progress"]["step"] == 3 and ev["progress"]["screenshot"].endswith(".png")
+    assert ev["progress"]["log"] and c.post("/api/audits/999999/stop").status_code == 404

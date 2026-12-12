@@ -1,15 +1,16 @@
+import asyncio
 import json
 import threading
 from collections import Counter
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import select
 
-from app import __version__
+from app import __version__, progress
 from app.config import settings
 from app.db import Audit, Finding, SessionLocal, migrate
 
@@ -141,3 +142,32 @@ def review_finding(finding_id: int, body: ReviewIn, s=Depends(db)) -> dict:
     f.review_status, f.review_note = body.review_status, body.review_note
     s.commit()
     return finding_out(f)
+
+
+@app.post("/api/audits/{audit_id}/stop", status_code=202)
+def stop_audit(audit_id: int, s=Depends(db)) -> dict:
+    get_audit_or_404(audit_id, s)
+    progress.request_stop(audit_id)  # the run stops at its next step and keeps what it recorded
+    return {"stopping": True}
+
+
+@app.websocket("/ws/audits/{audit_id}")
+async def audit_events(ws: WebSocket, audit_id: int):
+    """US-02: pushes {status, progress} whenever either changes, until the audit ends."""
+    await ws.accept()
+    last = None
+    try:
+        while True:
+            with SessionLocal() as s:
+                a = s.get(Audit, audit_id)
+                status = a.status if a else "missing"
+            event = {"status": status, "progress": progress.read(audit_id)}
+            if event != last:
+                await ws.send_json(event)
+                last = event
+            if status in ("done", "failed", "missing"):
+                break
+            await asyncio.sleep(1)
+    except WebSocketDisconnect:
+        return
+    await ws.close()
