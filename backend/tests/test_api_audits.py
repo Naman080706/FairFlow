@@ -92,3 +92,23 @@ def test_export_compare_probes(monkeypatch, shop_url, clean_shop_url, tmp_path):
 
     cmp = c.get("/api/compare", params={"a": ids[0], "b": ids[1]}).json()
     assert not cmp["new"] and not cmp["unchanged"] and len(cmp["fixed"]) == dark["findings"]
+
+
+def test_summary_and_pdf_report(monkeypatch, shop_url, tmp_path):
+    monkeypatch.setattr(main, "start_audit", lambda i: None)
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+    a = c.post("/api/audits", json={"url": shop_url, "flows": ["purchase"]}).json()
+    assert c.post(f"/api/audits/{a['id']}/report").status_code == 409  # not run yet
+    audit.execute(a["id"], plan=pick_tshirt, llm=None, delay_s=0, probe_wait_s=1)
+
+    cards = {k["key"]: k for k in c.get(f"/api/audits/{a['id']}/summary").json()}
+    assert len(cards) == 13 and cards["drip_pricing"]["status"] == "found"
+    assert cards["subscription_trap"]["status"] == "not_tested"  # needs the sign-up and cancel flows
+    assert cards["saas_billing"]["note"] == "out of scope"
+
+    fs = c.get(f"/api/audits/{a['id']}/findings").json()
+    c.patch(f"/api/findings/{fs[0]['id']}", json={"review_status": "false_positive"})
+    pdf = c.post(f"/api/audits/{a['id']}/report").json()["pdf"]
+    from pathlib import Path
+    data = (Path(tmp_path) / "audits" / str(a["id"]) / "report.pdf").read_bytes()
+    assert pdf.endswith("report.pdf") and data.startswith(b"%PDF") and len(data) > 20_000  # has screenshots

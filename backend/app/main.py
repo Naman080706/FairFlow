@@ -24,6 +24,9 @@ Flow = Literal["purchase", "subscription", "cancellation", "account_deletion"]
 RUNS = Path(settings.data_dir) / "runs"
 RUNS.mkdir(parents=True, exist_ok=True)
 app.mount("/files/runs", StaticFiles(directory=RUNS), name="run-files")
+AUDITS = Path(settings.data_dir) / "audits"
+AUDITS.mkdir(parents=True, exist_ok=True)
+app.mount("/files/audits", StaticFiles(directory=AUDITS), name="audit-files")  # PDF reports
 
 
 @app.get("/api/health")
@@ -218,3 +221,21 @@ def compare(a: int, b: int, s=Depends(db)) -> dict:
     return {"a": a, "b": b, "new": [new[k] for k in new.keys() - old.keys()],
             "fixed": [old[k] for k in old.keys() - new.keys()],
             "unchanged": [new[k] for k in new.keys() & old.keys()]}
+
+
+@app.get("/api/audits/{audit_id}/summary")
+def audit_summary(audit_id: int, s=Depends(db)) -> list[dict]:
+    """Screen 6: the 13 CCPA patterns as found / not found / not tested."""
+    from app.reports import summary
+    return summary(get_audit_or_404(audit_id, s))
+
+
+@app.post("/api/audits/{audit_id}/report")
+def audit_report(audit_id: int, s=Depends(db)) -> dict:
+    """FR-6.1: PDF of Confirmed and Needs-review findings, grouped by CCPA category."""
+    from app.reports import render_pdf
+    a = get_audit_or_404(audit_id, s)
+    if a.status != "done":
+        raise HTTPException(409, "the audit has not finished")
+    path = render_pdf(a)
+    return {"pdf": f"/files/audits/{audit_id}/{path.name}"}
