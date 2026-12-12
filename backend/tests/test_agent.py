@@ -1,6 +1,8 @@
 """Agent loop against the real demo shop, with a scripted planner in place of the LLM."""
 import json
 
+import pytest
+
 from app.agent import runner
 
 
@@ -60,7 +62,7 @@ def test_planner_error_is_partial(shop_url, tmp_path, monkeypatch):
 
 def test_stuck_detection(shop_url, tmp_path, monkeypatch):
     monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
-    run = runner.run_flow(f"{shop_url}/plus", "subscription", plan=lambda *a: {"action": "scroll"}, delay_s=0, probe_wait_s=2)
+    run = runner.run_flow(f"{shop_url}/account", "purchase", plan=lambda *a: {"action": "scroll"}, delay_s=0, probe_wait_s=2)
     assert run["status"] == "partial" and run["stop_reason"].startswith("stuck")
 
 
@@ -77,3 +79,33 @@ def test_rules_finish_purchase_after_product_pick(shop_url, tmp_path, monkeypatc
     run = runner.run_flow(shop_url, "purchase", plan=plan, delay_s=0, probe_wait_s=2)
     assert run["status"] == "completed" and run["steps"][-1]["url"].endswith("/payment"), run["stop_reason"]
     assert all(s["action"]["reason"].startswith("rule:") for s in run["steps"][:-1] if s["action"] and s["url"] != shop_url + "/")
+
+
+@pytest.mark.parametrize("flow,text,reached", [
+    ("subscription", "Plus membership: Active", True),
+    ("subscription", "Plus membership: Not active", False),
+    ("cancellation", "Plus membership: Not active", True),
+    ("cancellation", "7-day trial, then billed automatically until cancelled.", False),
+    ("cancellation", "Plus membership: Active", False),
+    ("account_deletion", "Your account has been deleted.", True),
+    ("account_deletion", "Delete my account", False),
+])
+def test_goal_reached_patterns(flow, text, reached):
+    assert bool(runner.GOAL_REACHED[flow].search(text)) == reached
+
+
+def test_flows_complete_without_done(shop_url, tmp_path, monkeypatch):
+    """A planner that never says done (like a small model) still ends each flow as completed."""
+    from app.audit import run_flows
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+
+    def plan(task, history, snap, shot):
+        e = next((e for e in snap["elements"] if e["text"].startswith("Cotton T-shirt")), None)
+        return {"action": "click", "id": e["id"]} if e and "Buy one" in task else {"action": "scroll"}
+
+    runs = run_flows(shop_url, ["purchase", "subscription", "cancellation", "account_deletion"],
+                     plan=plan, delay_s=0, probe_wait_s=1)
+    assert [(r["flow"], r["status"]) for r in runs] == [
+        ("purchase", "completed"), ("subscription", "completed"), ("cancellation", "completed"),
+        ("account_deletion", "completed")], [r["stop_reason"] for r in runs]
+    assert all(r["stop_reason"].startswith("goal reached") for r in runs[1:])

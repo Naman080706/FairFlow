@@ -87,6 +87,14 @@ PROGRESS = {k: re.compile(v, re.I) for k, v in {
     "cancellation": rf"^({_ACCOUNT}|manage (membership|subscription|plan)|next|continue|.*\bcancel\b.*)$",
     "account_deletion": rf"^({_ACCOUNT}|settings|.*\bdelete\b.*|confirm)$",
 }.items()}
+# The page confirms the flow's goal (checked only after the agent has acted, so a start page that
+# already says "Active" does not count). Small models rarely say "done" on their own.
+GOAL_REACHED = {k: re.compile(v, re.I) for k, v in {
+    "subscription": r"(?<!not )\b(active|subscribed|welcome to \w+|you('re| are) (now )?a member)\b",
+    "cancellation": r"\bnot active\b|\b(membership|subscription|plan) (has been |is |was )?(cancell?ed|ended)\b"
+                    r"|\byou('ve| have) cancell?ed\b",
+    "account_deletion": r"\baccount (has been |was |is )?(deleted|closed|removed)\b|deleted your account",
+}.items()}
 
 
 def rule_action(flow: str, snap: dict, tried: set) -> dict | None:
@@ -203,7 +211,8 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
            "stop_reason": "step limit reached", "steps": []}
     last_key, repeats = None, 0
     history: list[str] = []
-    tried: set = set()  # (url, control text) already clicked by a rule
+    tried: set = set()  # control labels already clicked by a rule
+    acted = False  # the agent has done something toward the goal (not just closed a pop-up)
     started = time.monotonic()
 
     with sync_playwright() as p:
@@ -224,6 +233,9 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
             if reason := payment_page_reason(page.url, page.content()):
                 run.update(status="completed" if flow == "purchase" else "partial",
                            stop_reason=f"payment guard: {reason}")
+                break
+            if acted and flow in GOAL_REACHED and (m := GOAL_REACHED[flow].search(snap["page_text"])):
+                run.update(status="completed", stop_reason=f"goal reached: page says {m.group(0)!r}")
                 break
             if time.monotonic() - started > time_limit_s:
                 run["stop_reason"] = "time limit reached"
@@ -264,6 +276,7 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 continue
             try:
                 act(page, action)
+                acted = acted or not str(action.get("reason", "")).startswith("rule: decline")
                 history.append(f"{action.get('action')} [{action.get('id')}] {el['text'] if el else ''}")
             except Exception as e:  # a bad action is recorded, the next step can recover
                 why = ("a pop-up is covering it; close the pop-up first" if "intercepts pointer events" in str(e)

@@ -3,6 +3,7 @@
 {% if dark %}
 <div class="banner urgency"{{ gt("FU1") }}>Sale ends in <span class="countdown" data-seconds="600">10:00</span></div>
 {% endif %}
+{% if request.query_params.get("deleted") %}<p class="notice">Your account has been deleted.</p>{% endif %}
 <h1>Products</h1>
 <div class="grid">
   {% for pid, p in products.items() %}
