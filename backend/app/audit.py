@@ -86,5 +86,5 @@ def save(db, audit: Audit, runs: list[dict], findings: list[dict]) -> None:
     for f in findings:
         db.add(Finding(audit=audit, step=step_ids.get((f["run_id"], f["step_index"])),
                        ccpa_category=f["ccpa_category"], detector=f["detector"], confidence=f["confidence"],
-                       bbox=f["bbox"], explanation=f["explanation"],
+                       bbox=f["bbox"], explanation=f["explanation"], subject=f["subject"][:300],
                        evidence_paths=[f"{f['run_id']}/{p}" for p in f["evidence"]]))

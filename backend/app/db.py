@@ -93,6 +93,7 @@ class Finding(Base):
     confidence: Mapped[str] = mapped_column(String(10))
     bbox: Mapped[list | None] = mapped_column(J)
     explanation: Mapped[str] = mapped_column(Text)
+    subject: Mapped[str] = mapped_column(String(300), default="")  # what was flagged; matches findings across audits
     evidence_paths: Mapped[list] = mapped_column(J)
     review_status: Mapped[str] = mapped_column(String(20), default="needs_review")  # UX rule: start unreviewed
     review_note: Mapped[str] = mapped_column(Text, default="")

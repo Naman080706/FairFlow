@@ -71,3 +71,24 @@ def test_progress_stop_and_websocket(monkeypatch, shop_url, tmp_path):
         ev = ws.receive_json()
     assert ev["status"] == "done" and ev["progress"]["step"] == 3 and ev["progress"]["screenshot"].endswith(".png")
     assert ev["progress"]["log"] and c.post("/api/audits/999999/stop").status_code == 404
+
+
+def test_export_compare_probes(monkeypatch, shop_url, clean_shop_url, tmp_path):
+    monkeypatch.setattr(main, "start_audit", lambda i: None)
+    monkeypatch.setattr(runner.settings, "data_dir", str(tmp_path))
+    ids = []
+    for url in (shop_url, clean_shop_url):  # "before the fix" on the dark shop, "after" on the clean one
+        ids.append(c.post("/api/audits", json={"url": url, "flows": ["purchase"]}).json()["id"])
+        audit.execute(ids[-1], plan=pick_tshirt, llm=None, delay_s=0, probe_wait_s=1)
+    dark = c.get(f"/api/audits/{ids[0]}").json()
+    assert dark["flow_runs"][0]["effort"] >= 3
+
+    csv_text = c.get(f"/api/audits/{ids[0]}/export", params={"format": "csv"}).text
+    assert csv_text.splitlines()[0].startswith("id,ccpa_category") and len(csv_text.splitlines()) == dark["findings"] + 1
+    assert len(c.get(f"/api/audits/{ids[0]}/export", params={"format": "json"}).json()) == dark["findings"]
+
+    probes = c.get(f"/api/audits/{ids[0]}/probes").json()
+    assert probes and all(p["before"] and len(p["screenshots"]) == 3 for p in probes)
+
+    cmp = c.get("/api/compare", params={"a": ids[0], "b": ids[1]}).json()
+    assert not cmp["new"] and not cmp["unchanged"] and len(cmp["fixed"]) == dark["findings"]

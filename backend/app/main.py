@@ -1,4 +1,6 @@
 import asyncio
+import csv
+import io
 import json
 import threading
 from collections import Counter
@@ -6,6 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, HttpUrl
 from sqlalchemy import select
@@ -13,6 +16,7 @@ from sqlalchemy import select
 from app import __version__, progress
 from app.config import settings
 from app.db import Audit, Finding, SessionLocal, migrate
+from app.detectors.dynamic import effort
 
 migrate()
 app = FastAPI(title="FairFlow", version=__version__)
@@ -79,7 +83,9 @@ def audit_out(a: Audit) -> dict:
             "llm_model": a.llm_model, "prompt_version": a.prompt_version, "temperature": a.temperature,
             "app_version": a.app_version, "findings": len(a.findings), "findings_by_category": dict(by_cat),
             "flow_runs": [{"id": r.id, "flow": r.flow_type, "status": r.status, "steps": r.step_count,
-                           "stop_reason": r.stop_reason, "video": r.video_path and f"/files/runs/{r.run_key}/{r.video_path}",
+                           "stop_reason": r.stop_reason,
+                           "effort": effort({"steps": [{"action": st.action} for st in r.steps]}),  # clicks, for US-06
+                           "video": r.video_path and f"/files/runs/{r.run_key}/{r.video_path}",
                            "trace": r.trace_path and f"/files/runs/{r.run_key}/{r.trace_path}"} for r in a.flow_runs]}
 
 
@@ -171,3 +177,44 @@ async def audit_events(ws: WebSocket, audit_id: int):
     except WebSocketDisconnect:
         return
     await ws.close()
+
+
+@app.get("/api/audits/{audit_id}/probes")
+def audit_probes(audit_id: int, s=Depends(db)) -> list[dict]:
+    """US-05: what a timer or stock message showed before, after a reload, and in a fresh session."""
+    a = get_audit_or_404(audit_id, s)
+    return [{"flow": r.flow_type, "step_id": st.id, **{k: p.result.get(k) for k in
+             ("url", "elapsed_s", "before", "after_reload", "fresh_context")},
+             "screenshots": [f"/files/runs/{r.run_key}/{x}" for x in p.result.get("screenshots", [])]}
+            for r in a.flow_runs for st in r.steps for p in st.probes]
+
+
+EXPORT_FIELDS = ["id", "ccpa_category", "detector", "confidence", "url", "explanation", "review_status",
+                 "review_note", "evidence"]
+
+
+@app.get("/api/audits/{audit_id}/export")
+def export_findings(audit_id: int, format: Literal["csv", "json"] = "csv", s=Depends(db)) -> Response:
+    """FR-6.2: every finding with its review status, for analysis and the dataset."""
+    rows = [finding_out(f) for f in get_audit_or_404(audit_id, s).findings]
+    name = f"fairflow-audit-{audit_id}-findings.{format}"
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    if format == "json":
+        return Response(json.dumps(rows, indent=2), media_type="application/json", headers=headers)
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, EXPORT_FIELDS, extrasaction="ignore")
+    w.writeheader()
+    w.writerows({**r, "evidence": " ".join(r["evidence"])} for r in rows)
+    return Response(buf.getvalue(), media_type="text/csv", headers=headers)
+
+
+@app.get("/api/compare")
+def compare(a: int, b: int, s=Depends(db)) -> dict:
+    """FR-6.3: findings new in b, fixed since a, and unchanged. False positives are left out."""
+    def keyed(audit):
+        return {(f.ccpa_category, f.subject): finding_out(f) for f in audit.findings
+                if f.review_status != "false_positive"}
+    old, new = keyed(get_audit_or_404(a, s)), keyed(get_audit_or_404(b, s))
+    return {"a": a, "b": b, "new": [new[k] for k in new.keys() - old.keys()],
+            "fixed": [old[k] for k in old.keys() - new.keys()],
+            "unchanged": [new[k] for k in new.keys() & old.keys()]}
