@@ -8,6 +8,7 @@ import json
 import re
 import time
 import uuid
+from urllib.parse import urlsplit
 from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
@@ -142,10 +143,13 @@ def snapshot(page: Page) -> dict:
     }
 
 
-def urgency_probes(browser, ctx, run: dict, run_dir: Path, wait_s: float) -> list[dict]:
+def urgency_probes(browser, ctx, run: dict, run_dir: Path, wait_s: float, done: set | None = None) -> list[dict]:
     """FR-4.1: for every page that showed a timer or stock message, read it, wait, reload, and read it
     again in the same session, then once more in a fresh browser context. One wait covers all pages."""
     urls = list(dict.fromkeys(s["url"] for s in run["steps"] if s.get("urgency")))
+    if done is not None:  # pages already probed by an earlier flow of the same audit (by path: /?x=1 is /)
+        urls = [u for u in urls if urlsplit(u).path not in done]
+        done.update(urlsplit(u).path for u in urls)
     read = lambda pg: pg.evaluate(SNAPSHOT_JS)["urgency"]
     probes, pages = [], []
     for i, u in enumerate(urls):  # shortcut: re-opens pages by URL; a page reached only by POST is probed as its GET
@@ -201,9 +205,10 @@ def llm_planner(llm: OllamaAdapter):
 
 def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str | None = None,
              step_limit: int = 40, time_limit_s: int = 600, delay_s: float = 2.0, headless: bool = True,
-             probe_wait_s: float = 60, on_step=None) -> dict:
+             probe_wait_s: float = 60, on_step=None, probed: set | None = None) -> dict:
     """Run one flow and record every step (FR-2.1 to FR-2.6). Returns the run record, also saved as run.json.
-    on_step(run, step) is called as each step is recorded; returning False stops the run (stop button)."""
+    on_step(run, step) is called as each step is recorded; returning False stops the run (stop button).
+    probed: page paths already probed for urgency in this audit; updated with the ones probed here."""
     plan = plan or llm_planner(OllamaAdapter())
     task = FLOWS[flow] + (f" Goal hint: {goal}" if goal else "")
     run_dir = Path(settings.data_dir) / "runs" / uuid.uuid4().hex[:12]
@@ -288,7 +293,7 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 history.append(f"FAILED {action.get('action')} [{action.get('id')}] {el['text'] if el else ''}: {why}")
             page.wait_for_timeout(delay_s * 1000)  # politeness: <= 1 action per 2 s (NFR-4)
 
-        run["probes"] = urgency_probes(browser, ctx, run, run_dir, probe_wait_s)
+        run["probes"] = urgency_probes(browser, ctx, run, run_dir, probe_wait_s, probed)
         # Session for the next flow (FR-1.2). shortcut: stored in plain JSON, NFR-5 wants it encrypted at rest.
         ctx.storage_state(path=str(run_dir / "state.json"))
         ctx.tracing.stop(path=str(run_dir / "trace.zip"))

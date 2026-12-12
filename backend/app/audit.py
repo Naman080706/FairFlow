@@ -16,7 +16,9 @@ DOM_KEYS = ("title", "heading", "elements", "texts", "urgency", "ads", "page_tex
 
 def run_flows(url: str, flows: list[str], goal: str = "", plan=None, storage_state: str | None = None,
               **kw) -> list[dict]:
-    """Each flow starts with the browser session the previous one ended with (logged in, subscribed)."""
+    """Each flow starts with the browser session the previous one ended with (logged in, subscribed),
+    and probes only pages no earlier flow probed."""
+    kw.setdefault("probed", set())
     runs = []
     for flow in sorted(flows, key=ORDER.index):
         run = run_flow(url, flow, goal if flow == "purchase" else "", plan=plan, storage_state=storage_state, **kw)
@@ -47,13 +49,13 @@ def execute(audit_id: int, plan=None, llm="default", **kw) -> None:
             if llm == "default":
                 from app.llm.ollama import OllamaAdapter
                 llm = OllamaAdapter()
-            on_step = progress.tracker(audit_id)
+            on_step, probed = progress.tracker(audit_id), set()
             runs = []
             for flow in sorted(audit.flows, key=ORDER.index):  # same chaining as run_flows, stoppable between flows
                 if progress.stop_requested(audit_id):
                     break
                 runs += run_flows(audit.url, [flow], audit.goal, plan=plan, step_limit=audit.step_limit,
-                                  time_limit_s=audit.time_limit_s, on_step=on_step,
+                                  time_limit_s=audit.time_limit_s, on_step=on_step, probed=probed,
                                   storage_state=_state(runs[-1]) if runs else audit_state(audit), **kw)
             save(db, audit, runs, run_all(runs, llm))
             audit.status = "done"

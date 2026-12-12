@@ -39,6 +39,9 @@ def test_flows_complete(runs, shop_url):
         assert [r["flow"] for r in rs] == FLOWS
         assert rs[0]["stop_reason"].startswith("payment guard")
         assert all(r["status"] == "completed" for r in rs), [(r["flow"], r["stop_reason"]) for r in rs]
+    from urllib.parse import urlsplit
+    probed = [urlsplit(p["url"]).path for r in runs[shop_url] for p in r["probes"]]
+    assert probed and len(probed) == len(set(probed))  # each page probed once per audit
     cancel = runs[shop_url][2]
     assert "Not active" in cancel["steps"][-1]["page_text"]
 
