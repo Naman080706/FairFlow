@@ -84,6 +84,7 @@ def start_audit(audit_id: int) -> None:
 def audit_out(a: Audit) -> dict:
     by_cat = Counter(f.ccpa_category for f in a.findings)
     return {"id": a.id, "url": a.url, "flows": a.flows, "goal": a.goal, "status": a.status, "error": a.error,
+            "step_limit": a.step_limit, "time_limit_s": a.time_limit_s,
             "created_at": a.created_at, "started_at": a.started_at, "finished_at": a.finished_at,
             "llm_model": a.llm_model, "prompt_version": a.prompt_version, "temperature": a.temperature,
             "app_version": a.app_version, "findings": len(a.findings), "findings_by_category": dict(by_cat),
