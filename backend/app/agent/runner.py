@@ -13,6 +13,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
 
+from app.agent.bot_check import bot_check_reason
 from app.agent.payment_guard import blocks_action, payment_page_reason
 from app.config import settings
 from app.llm.ollama import OllamaAdapter
@@ -239,7 +240,11 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 run["stop_reason"] = "stopped by the user"
                 break
 
-            if reason := payment_page_reason(page.url, page.content()):
+            html = page.content()
+            if reason := bot_check_reason(html, snap["page_text"]):  # never solved or clicked through
+                run["stop_reason"] = f"stopped at a {reason}"
+                break
+            if reason := payment_page_reason(page.url, html):
                 run.update(status="completed" if flow == "purchase" else "partial",
                            stop_reason=f"payment guard: {reason}")
                 break
