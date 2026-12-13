@@ -13,7 +13,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, sync_playwright
 
-from app.agent.bot_check import bot_check_reason
+from app.agent.bot_check import bot_check_reason, visible_frame_urls
 from app.agent.payment_guard import blocks_action, payment_page_reason
 from app.config import settings
 from app.llm.ollama import OllamaAdapter
@@ -81,7 +81,24 @@ SNAPSHOT_JS = r"""() => {
 }"""
 # Rule steps run before the LLM: a 7B model takes the bait of the patterns we audit (sign-up offers,
 # sneaked cart items), so obvious moves are made without asking it.
-DECLINE = re.compile(r"^(no,? thanks|not now|maybe later|skip|close|×|✕)\b", re.I)
+# Ad-heavy real pages may never fire "load"; the page is usable once its HTML is parsed.
+OPEN = {"wait_until": "domcontentloaded", "timeout": 60_000}
+DECLINE = re.compile(r"^(no,? thanks|not now|maybe later|skip|close|dismiss|×|✕)\b", re.I)
+
+
+def close_frame_overlay(page: Page) -> str | None:
+    """Full-screen ads (Google's vignette) put their Close button inside a cross-origin frame the
+    snapshot cannot read: click a visible decline button in a child frame. Returns its label."""
+    for f in page.frames[1:]:
+        try:
+            btn = f.get_by_role("button", name=DECLINE).first
+            if btn.is_visible(timeout=300):
+                label = btn.inner_text(timeout=1000).strip() or "Close"
+                btn.click(timeout=3000)
+                return label
+        except Exception:  # frame went away or nothing to click; try the next one
+            continue
+    return None
 _ACCOUNT = r"account|my account|your account|profile"
 PROGRESS = {k: re.compile(v, re.I) for k, v in {
     "purchase": r"^(add to (cart|bag|basket)|(proceed to |go to )?checkout|(continue|proceed) to (checkout|payment))$",
@@ -155,7 +172,7 @@ def urgency_probes(browser, ctx, run: dict, run_dir: Path, wait_s: float, done: 
     probes, pages = [], []
     for i, u in enumerate(urls):  # shortcut: re-opens pages by URL; a page reached only by POST is probed as its GET
         pg = ctx.new_page()
-        pg.goto(u)
+        pg.goto(u, **OPEN)
         pg.wait_for_timeout(1000)
         pg.screenshot(path=str(run_dir / f"probe_{i}_before.png"))
         probes.append({"url": u, "wait_s": wait_s, "t0": time.monotonic(), "before": read(pg)})
@@ -164,12 +181,12 @@ def urgency_probes(browser, ctx, run: dict, run_dir: Path, wait_s: float, done: 
         pages[0].wait_for_timeout(wait_s * 1000)
     fresh = browser.new_context(viewport={"width": 1280, "height": 800})
     for i, (pr, pg) in enumerate(zip(probes, pages)):
-        pg.reload()
+        pg.reload(**OPEN)
         pg.wait_for_timeout(1000)
         pg.screenshot(path=str(run_dir / f"probe_{i}_reload.png"))
         pr.update(elapsed_s=round(time.monotonic() - pr.pop("t0"), 1), after_reload=read(pg))
         fp = fresh.new_page()
-        fp.goto(pr["url"])
+        fp.goto(pr["url"], **OPEN)
         fp.wait_for_timeout(1000)
         fp.screenshot(path=str(run_dir / f"probe_{i}_fresh.png"))
         pr.update(fresh_context=read(fp), screenshots=[f"probe_{i}_{k}.png" for k in ("before", "reload", "fresh")])
@@ -228,7 +245,7 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                                   viewport={"width": 1280, "height": 800})
         ctx.tracing.start(screenshots=True, snapshots=True)
         page = ctx.new_page()
-        page.goto(url)
+        page.goto(url, **OPEN)
         for i in range(step_limit):
             page.wait_for_timeout(1000)  # let timers and pop-ups render
             snap = snapshot(page)
@@ -241,7 +258,7 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 break
 
             html = page.content()
-            if reason := bot_check_reason(html, snap["page_text"]):  # never solved or clicked through
+            if reason := bot_check_reason(visible_frame_urls(page), snap["page_text"]):  # never solved or clicked through
                 run["stop_reason"] = f"stopped at a {reason}"
                 break
             if reason := payment_page_reason(page.url, html):
@@ -261,11 +278,20 @@ def run_flow(url: str, flow: str, goal: str = "", plan=None, storage_state: str 
                 run["stop_reason"] = "stuck: same page 3 times in a row"
                 break
 
+            els = snap["elements"]
+            if any(e.get("covered") for e in els) and not any(not e.get("covered") and DECLINE.match(e["text"]) for e in els) \
+                    and (label := close_frame_overlay(page)):
+                step["action"] = {"action": "click", "text": label, "reason": "rule: decline the pop-up (inside a frame)"}
+                history.append(f"click {label} (pop-up inside a frame)")
+                page.wait_for_timeout(delay_s * 1000)
+                continue
             try:
                 action = rule_action(flow, snap, tried) or plan(task, history, snap, shot)
             except Exception as e:  # LLM down, timed out or returned bad JSON: keep what was recorded
                 run["stop_reason"] = f"planner error: {str(e).splitlines()[0] if str(e) else type(e).__name__}"
                 break
+            if "|" in str(action.get("action")):  # model copied the prompt's "click|type|select|..." placeholder
+                action["action"] = "click" if action.get("id") is not None else "scroll"
             if str(action.get("id", "")).strip().isdigit():
                 action["id"] = int(str(action["id"]).strip())  # models often return "9" for 9
             if action.get("action") == "click" and action.get("text"):  # small models name the right control, wrong id

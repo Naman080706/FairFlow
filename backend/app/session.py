@@ -21,7 +21,7 @@ def capture(audit_id: int, url: str, headless: bool = False, on_open=None) -> No
             browser = p.chromium.launch(headless=headless)
             ctx = browser.new_context(viewport={"width": 1280, "height": 800})
             page = ctx.new_page()
-            page.goto(url)
+            page.goto(url, wait_until="domcontentloaded", timeout=60_000)
             if on_open:  # tests log in programmatically
                 on_open(page)
             while True:
